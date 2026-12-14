@@ -1,9 +1,11 @@
 """Cache LLM and embedding calls."""
 
 import hashlib
+import json
 from pathlib import Path
 
 from diskcache import Cache
+from pydantic import BaseModel, ValidationError
 
 from rag_eval.embeddings import encode
 
@@ -38,6 +40,97 @@ def embed_texts(
     return [found[index] for index in range(len(texts))]
 
 
+def complete_structured[ModelT: BaseModel](
+    *,
+    model: str,
+    system: str,
+    prompt: str,
+    temperature: float,
+    max_tokens: int,
+    output_type: type[ModelT],
+    cache_dir: Path,
+) -> ModelT:
+    """Return structured model output, caching the JSON for this prompt."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    schema = json.dumps(output_type.model_json_schema(), sort_keys=True)
+    key = _llm_cache_key(model, system, prompt, temperature, max_tokens, schema)
+    with Cache(str(cache_dir)) as cache:
+        cached = cache.get(key)
+        if isinstance(cached, str):
+            try:
+                return output_type.model_validate_json(cached)
+            except ValidationError:
+                pass
+        parsed = _call_anthropic(
+            model=model,
+            system=system,
+            prompt=prompt,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            output_type=output_type,
+        )
+        if not isinstance(parsed, output_type):
+            message = "structured output had the wrong type"
+            raise TypeError(message)
+        cache.set(key, parsed.model_dump_json())
+        return parsed
+
+
+def _call_anthropic[ModelT: BaseModel](
+    *,
+    model: str,
+    system: str,
+    prompt: str,
+    temperature: float,
+    max_tokens: int,
+    output_type: type[ModelT],
+) -> ModelT:
+    """Call Claude and parse the response into ``output_type``.
+
+    The installed SDK types omit ``temperature``. The Messages API still
+    accepts it, so the configured value is sent in the request body.
+    """
+    from anthropic import Anthropic
+
+    message = Anthropic().messages.parse(
+        model=model,
+        max_tokens=max_tokens,
+        system=system,
+        messages=[{"role": "user", "content": prompt}],
+        output_format=output_type,
+        extra_body={"temperature": temperature},
+    )
+    parsed = message.parsed_output
+    if not isinstance(parsed, output_type):
+        message_text = "model returned no structured output"
+        raise ValueError(message_text)
+    return parsed
+
+
 def _cache_key(model_name: str, text: str) -> str:
     digest = hashlib.sha256(text.encode()).hexdigest()
     return f"{model_name}:{digest}"
+
+
+def _llm_cache_key(
+    model: str,
+    system: str,
+    prompt: str,
+    temperature: float,
+    max_tokens: int,
+    schema: str,
+) -> str:
+    payload = json.dumps(
+        {
+            "model": model,
+            "system": system,
+            "prompt": prompt,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "schema": schema,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    digest = hashlib.sha256(payload.encode()).hexdigest()
+    return f"llm:{model}:{digest}"
