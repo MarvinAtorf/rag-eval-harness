@@ -10,3 +10,4 @@ alwaysApply: true
 - Explanatory UI texts live in `app/content/*.md`, not inline in Python
 - Follow Conventional Commits for commit message suggestions
 - Do not modify files outside the scope of the current milestone
+- At the start of each milestone, follow "Git-Automatik" in SPECS.md section 8: verify the previous PR is merged, branch from up-to-date main, never merge PRs yourself
