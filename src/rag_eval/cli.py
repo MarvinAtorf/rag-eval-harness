@@ -15,6 +15,9 @@ from rag_eval.config import TestsetSettings, load_config
 from rag_eval.ingest import load_documents
 from rag_eval.storage import write_chunks
 from rag_eval.testset import (
+    DraftQuestion,
+    Passage,
+    QuestionType,
     TestItem,
     build_completion,
     generate_testset,
@@ -111,11 +114,21 @@ def testset(
     def on_progress(done: int, total: int) -> None:
         console.print(f"{done}/{total} questions kept")
 
+    raw_complete = build_completion(experiment)
+
+    def complete(passage: Passage, question_type: QuestionType) -> DraftQuestion:
+        try:
+            return raw_complete(passage, question_type)
+        except ValueError as exc:
+            if type(exc) is ValueError:
+                console.print(str(exc))
+            raise
+
     try:
         items = generate_testset(
             documents,
             experiment,
-            build_completion(experiment),
+            complete,
             on_progress,
         )
     except (RuntimeError, ValueError) as exc:

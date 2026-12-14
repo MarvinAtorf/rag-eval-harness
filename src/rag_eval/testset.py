@@ -607,7 +607,7 @@ def _fill_slots(
             cursor += 1
             try:
                 draft = complete(passage, question_type)
-            except ValidationError:
+            except (ValidationError, ValueError):
                 continue
             accepted = validate_draft(draft, passage, question_type, settings)
             if accepted is not None:

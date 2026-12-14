@@ -185,6 +185,22 @@ def test_generate_testset_keeps_spans_mix_and_jsonl(tmp_path: Path) -> None:
     assert load_testset(path) == items
 
 
+def test_unstructured_response_is_skipped() -> None:
+    calls = {"n": 0}
+
+    def complete(passage: Passage, question_type: QuestionType) -> DraftQuestion:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            message = "model returned no structured output"
+            raise ValueError(message)
+        return _good(passage, question_type)
+
+    settings = _settings(target_count=1, review_sample=1)
+    items = generate_testset(_documents(), _config(settings), complete)
+    assert len(items) == 1
+    assert calls["n"] == 2
+
+
 def test_copied_question_is_skipped() -> None:
     calls = {"n": 0}
 

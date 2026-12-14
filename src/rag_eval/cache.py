@@ -103,7 +103,11 @@ def _call_anthropic[ModelT: BaseModel](
     )
     parsed = message.parsed_output
     if not isinstance(parsed, output_type):
-        message_text = "model returned no structured output"
+        kinds = ", ".join(block.type for block in message.content) or "none"
+        message_text = (
+            "model returned no structured output "
+            f"(stop={message.stop_reason}, blocks={kinds})"
+        )
         raise ValueError(message_text)
     return parsed
 
