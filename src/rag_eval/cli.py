@@ -25,6 +25,7 @@ def chunk(
     documents = load_documents(
         experiment.paths.raw_dir,
         experiment.ingest.drop_sections,
+        experiment.ingest.toc_pattern,
     )
     if not documents:
         typer.echo(f"No documents in {experiment.paths.raw_dir}")

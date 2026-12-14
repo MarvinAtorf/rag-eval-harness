@@ -29,6 +29,7 @@ def test_start_grid_has_54_variants_and_one_baseline() -> None:
         "Weblinks",
         "Siehe auch",
     ]
+    assert config.ingest.toc_pattern == r"^\d+(\.\d+)*\s+\S"
 
 
 def test_chunking_spec_rejects_parameters_from_another_strategy() -> None:

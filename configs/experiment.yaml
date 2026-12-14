@@ -4,6 +4,7 @@ ingest:
     - Literatur
     - Weblinks
     - Siehe auch
+  toc_pattern: '^\d+(\.\d+)*\s+\S'
 
 chunking:
   - id: fixed_512

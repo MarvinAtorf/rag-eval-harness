@@ -1,5 +1,6 @@
 """Load and validate the experiment configuration."""
 
+import re
 from itertools import product
 from pathlib import Path
 from typing import Literal, Self
@@ -133,11 +134,22 @@ class LLMConfig(BaseModel):
 
 
 class IngestSettings(BaseModel):
-    """Headings that end the body of a source document."""
+    """Headings that end the body, and the table-of-contents line pattern."""
 
     model_config = ConfigDict(extra="forbid")
 
     drop_sections: list[str] = Field(min_length=1)
+    toc_pattern: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def toc_pattern_compiles(self) -> Self:
+        """Reject a table-of-contents pattern that is not a valid regex."""
+        try:
+            re.compile(self.toc_pattern)
+        except re.error as exc:
+            message = f"invalid toc_pattern: {exc}"
+            raise ValueError(message) from exc
+        return self
 
 
 class PathsConfig(BaseModel):
