@@ -148,11 +148,11 @@ rag-eval-harness/
 
 #### M1 – Ingest & Chunking
 **Branch:** `feat/m1-ingest-chunking`
-- [ ] Dokumente laden (PDF via PyMuPDF, Markdown/Text direkt), Bereinigung
-- [ ] 3 Chunking-Strategien als Registry (`name -> function`)
-- [ ] Jeder Chunk speichert `start_char` / `end_char`; es gilt immer `chunk.text == document.text[start_char:end_char]`
-- [ ] Chunks in `chunks`-Tabelle schreiben
-- [ ] Tests: Offsets konsistent, Chunks decken das Dokument lückenlos ab (bzw. mit definiertem Overlap)
+- [x] Dokumente laden (PDF via PyMuPDF, Markdown/Text direkt), Bereinigung
+- [x] 3 Chunking-Strategien als Registry (`name -> function`)
+- [x] Jeder Chunk speichert `start_char` / `end_char`; es gilt immer `chunk.text == document.text[start_char:end_char]`
+- [x] Chunks in `chunks`-Tabelle schreiben
+- [x] Tests: Offsets konsistent, Chunks decken das Dokument lückenlos ab (bzw. mit definiertem Overlap)
 
 **DoD:** Pro Strategie werden Anzahl Chunks, Ø-Länge, Min/Max ausgegeben.
 
