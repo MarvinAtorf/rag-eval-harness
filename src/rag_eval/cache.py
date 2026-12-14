@@ -88,7 +88,8 @@ def _call_anthropic[ModelT: BaseModel](
     """Call Claude and parse the response into ``output_type``.
 
     The Messages API rejects a temperature field, so the configured value is
-    not sent. Callers still pass it, and the cache key includes it.
+    not sent. Callers still pass it, and the cache key includes it. Thinking
+    is disabled so the token budget is spent on the structured answer.
     """
     from anthropic import Anthropic
 
@@ -100,6 +101,7 @@ def _call_anthropic[ModelT: BaseModel](
         system=system,
         messages=[{"role": "user", "content": prompt}],
         output_format=output_type,
+        thinking={"type": "disabled"},
     )
     parsed = message.parsed_output
     if not isinstance(parsed, output_type):
@@ -133,6 +135,7 @@ def _llm_cache_key(
             "temperature": temperature,
             "max_tokens": max_tokens,
             "schema": schema,
+            "thinking": "disabled",
         },
         ensure_ascii=False,
         sort_keys=True,
