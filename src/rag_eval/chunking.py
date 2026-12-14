@@ -102,16 +102,7 @@ def chunk_semantic(
         for index in range(len(vectors) - 1)
     ]
     threshold = percentile_linear(distances, percentile)
-    groups: list[list[tuple[int, int]]] = [[spans[0]]]
-    for index, span in enumerate(spans[1:]):
-        if distances[index] > threshold:
-            groups.append([span])
-        else:
-            groups[-1].append(span)
-    pieces: list[tuple[int, int]] = []
-    for group in groups:
-        pieces.extend(_split_group(group, max_size))
-    return _merge_small(pieces, min_size)
+    return _pack_sentences(spans, distances, threshold, min_size, max_size)
 
 
 def sentence_spans(text: str) -> list[tuple[int, int]]:
@@ -194,43 +185,41 @@ def _recursive_end(text: str, start: int, size: int, min_cut_ratio: float) -> in
     return limit
 
 
-def _split_group(
-    sentences: list[tuple[int, int]],
+def _pack_sentences(
+    spans: list[tuple[int, int]],
+    distances: list[float],
+    threshold: float,
+    min_size: int,
     max_size: int,
 ) -> list[tuple[int, int]]:
+    """Pack sentences so chunks stay within min and max size when possible.
+
+    A percentile break is kept when the current chunk already reaches
+    ``min_size``. A chunk grows across a break when it is still shorter than
+    ``min_size`` and the next sentence still fits in ``max_size``.
+    """
     pieces: list[tuple[int, int]] = []
-    buf_start, buf_end = sentences[0]
-    for start, end in sentences[1:]:
-        if end - buf_start <= max_size:
+    buf_start, buf_end = spans[0]
+    for index, (_start, end) in enumerate(spans[1:], start=1):
+        current = buf_end - buf_start
+        fits = end - buf_start <= max_size
+        at_break = distances[index - 1] > threshold
+        if fits and (not at_break or current < min_size):
             buf_end = end
             continue
         pieces.append((buf_start, buf_end))
-        buf_start, buf_end = start, end
+        buf_start, buf_end = spans[index]
     pieces.append((buf_start, buf_end))
+    if len(pieces) < 2:
+        return pieces
+    last_start, last_end = pieces[-1]
+    if last_end - last_start >= min_size:
+        return pieces
+    prev_start, _prev_end = pieces[-2]
+    if last_end - prev_start <= max_size:
+        pieces[-2] = (prev_start, last_end)
+        pieces.pop()
     return pieces
-
-
-def _merge_small(spans: list[tuple[int, int]], min_size: int) -> list[tuple[int, int]]:
-    if not spans:
-        return []
-    pending = list(spans)
-    merged: list[tuple[int, int]] = []
-    index = 0
-    while index < len(pending):
-        start, end = pending[index]
-        if end - start >= min_size or (not merged and index == len(pending) - 1):
-            merged.append((start, end))
-            index += 1
-            continue
-        if merged:
-            prev_start, _prev_end = merged[-1]
-            merged[-1] = (prev_start, end)
-            index += 1
-            continue
-        next_end = pending[index + 1][1]
-        pending[index + 1] = (start, next_end)
-        index += 1
-    return merged
 
 
 def _normalize(vector: list[float]) -> list[float]:

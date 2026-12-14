@@ -104,7 +104,7 @@ def test_semantic_merges_chunks_below_min_size() -> None:
     document = _document(text)
     chunks = chunk_document(document, _semantic_spec(percentile=0), _marker_embed)
     _assert_offsets_and_coverage(document, chunks)
-    assert [len(chunk.text) for chunk in chunks] == [350, 600]
+    assert [len(chunk.text) for chunk in chunks] == [300, 650]
 
 
 def test_semantic_keeps_a_single_sentence_above_max_size() -> None:
