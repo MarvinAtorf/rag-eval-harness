@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from rag-eval!")
+"""Evaluate RAG pipeline variants against a local test set."""

@@ -1,0 +1,220 @@
+"""Load and validate the experiment configuration."""
+
+from itertools import product
+from pathlib import Path
+from typing import Literal, Self
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+
+
+class ChunkingSpec(BaseModel):
+    """One chunking strategy and its parameters.
+
+    ``id`` is a label for variant ids. Size, overlap, and the semantic
+    breakpoint live in fields, not in the id string.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    strategy: Literal["fixed", "recursive", "semantic"]
+    size: int | None = Field(default=None, ge=1)
+    overlap: int | None = Field(default=None, ge=0)
+    breakpoint_threshold: float | None = None
+
+    @model_validator(mode="after")
+    def params_match_strategy(self) -> Self:
+        """Require the parameters that belong to this strategy and no others."""
+        expected = {
+            "fixed": ("size", "overlap"),
+            "recursive": ("size", "overlap"),
+            "semantic": ("breakpoint_threshold",),
+        }[self.strategy]
+        param_names = ("size", "overlap", "breakpoint_threshold")
+        missing = [name for name in expected if getattr(self, name) is None]
+        unexpected = [
+            name
+            for name in param_names
+            if name not in expected and getattr(self, name) is not None
+        ]
+        if missing or unexpected:
+            required = ", ".join(expected)
+            raise ValueError(f"{self.id} ({self.strategy}) requires only {required}")
+        return self
+
+
+class EmbeddingSpec(BaseModel):
+    """An embedding model in the experiment grid."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+
+
+class BaselineSpec(BaseModel):
+    """The tutorial-default variant that every run must include."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    chunking: str = Field(min_length=1)
+    embedding: str = Field(min_length=1)
+    top_k: int = Field(ge=1)
+    reranker: bool
+
+
+class RetrievalSettings(BaseModel):
+    """Retrieval limits and the hit-overlap threshold."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    hit_overlap_threshold: float = Field(ge=0, le=1)
+    top_n: int = Field(ge=1)
+    k_max: int = Field(ge=1)
+    k_max_with_reranker: int = Field(ge=1)
+
+
+class RerankerSettings(BaseModel):
+    """Reranker model and the on/off options in the grid."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(min_length=1)
+    enabled: list[bool] = Field(min_length=1)
+
+
+class LLMEndpoint(BaseModel):
+    """Provider and model name for one LLM role."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+
+
+class LLMConfig(BaseModel):
+    """Generator and judge models."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    generator: LLMEndpoint
+    judge: LLMEndpoint
+    temperature: float
+
+
+class PathsConfig(BaseModel):
+    """Filesystem locations used by the harness."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    raw_dir: Path
+    testset: Path
+    results_db: Path
+    cache_dir: Path
+    chroma_dir: Path
+
+
+class Variant(BaseModel):
+    """One pipeline combination from the experiment grid."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    variant_id: str
+    chunking: str
+    embedding: str
+    top_k: int
+    reranker: bool
+    is_baseline: bool
+
+
+class ExperimentConfig(BaseModel):
+    """Validated experiment grid loaded from YAML."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    chunking: list[ChunkingSpec] = Field(min_length=1)
+    embeddings: list[EmbeddingSpec] = Field(min_length=1)
+    top_k: list[int] = Field(min_length=1)
+    reranker: RerankerSettings
+    baseline: BaselineSpec
+    retrieval: RetrievalSettings
+    llm: LLMConfig
+    paths: PathsConfig
+
+    @computed_field
+    @property
+    def variants(self) -> list[Variant]:
+        """Cartesian product of chunking, embedding, top-k, and reranker."""
+        return expand_variants(self)
+
+    @model_validator(mode="after")
+    def validate_grid(self) -> Self:
+        """Reject a grid that cannot produce a unique baseline variant."""
+        chunking_ids = [spec.id for spec in self.chunking]
+        embedding_ids = [spec.id for spec in self.embeddings]
+        if len(chunking_ids) != len(set(chunking_ids)):
+            raise ValueError("chunking ids must be unique")
+        if len(embedding_ids) != len(set(embedding_ids)):
+            raise ValueError("embedding ids must be unique")
+        if self.baseline.chunking not in chunking_ids:
+            raise ValueError("baseline chunking is not in the grid")
+        if self.baseline.embedding not in embedding_ids:
+            raise ValueError("baseline embedding is not in the grid")
+        if self.baseline.top_k not in self.top_k:
+            raise ValueError("baseline top_k is not in the grid")
+        if self.baseline.reranker not in self.reranker.enabled:
+            raise ValueError("baseline reranker flag is not in the grid")
+        if any(k < 1 for k in self.top_k):
+            raise ValueError("top_k values must be >= 1")
+        if self.retrieval.k_max < max(self.top_k):
+            raise ValueError("k_max must be >= every top_k")
+        if self.retrieval.k_max_with_reranker < self.retrieval.k_max:
+            raise ValueError("k_max_with_reranker must be >= k_max")
+        variant_ids = [variant.variant_id for variant in self.variants]
+        if len(variant_ids) != len(set(variant_ids)):
+            raise ValueError("variant ids must be unique")
+        baseline_count = sum(variant.is_baseline for variant in self.variants)
+        if baseline_count != 1:
+            raise ValueError("grid must contain exactly one baseline variant")
+        return self
+
+
+def expand_variants(config: ExperimentConfig) -> list[Variant]:
+    """Build one variant for every combination in the grid."""
+    variants: list[Variant] = []
+    combinations = product(
+        config.chunking,
+        config.embeddings,
+        config.top_k,
+        config.reranker.enabled,
+    )
+    for chunking, embedding, top_k, reranker_enabled in combinations:
+        suffix = "rerank" if reranker_enabled else "off"
+        variant_id = f"{chunking.id}__{embedding.id}__k{top_k}__{suffix}"
+        is_baseline = (
+            chunking.id == config.baseline.chunking
+            and embedding.id == config.baseline.embedding
+            and top_k == config.baseline.top_k
+            and reranker_enabled == config.baseline.reranker
+        )
+        variants.append(
+            Variant(
+                variant_id=variant_id,
+                chunking=chunking.id,
+                embedding=embedding.id,
+                top_k=top_k,
+                reranker=reranker_enabled,
+                is_baseline=is_baseline,
+            )
+        )
+    return variants
+
+
+def load_config(path: Path) -> ExperimentConfig:
+    """Load an experiment YAML file and validate it."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        message = f"expected a mapping in {path}"
+        raise ValueError(message)
+    return ExperimentConfig.model_validate(raw)
