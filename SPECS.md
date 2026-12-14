@@ -28,11 +28,11 @@
 
 | Bereich | Wahl | Grund |
 |---|---|---|
-| Sprache / Env | Python 3.11+, `uv` | schnell, reproduzierbar |
+| Sprache / Env | Python 3.12, `uv` | stabil für ML-Stack, Streamlit-Cloud-kompatibel |
 | Vector Store | Chroma (persistent, 1 Collection pro Index) | kein Server nötig |
 | Embeddings | `sentence-transformers` (lokal) | kostenlos, Mac-tauglich |
 | Reranker | Cross-Encoder `BAAI/bge-reranker-base` | Standard, lokal |
-| LLM (Generierung + Judge) | Claude Haiku (API) oder Ollama | günstig, schnell |
+| LLM (Generierung + Judge) | `claude-haiku-5-5` (Generator), `claude-sonnet-5-5` (Judge) | günstig/schnell bzw. unabhängiger Bewerter |
 | Structured Output | Pydantic | Judge-Antworten validieren |
 | Cache | `diskcache` | LLM-/Embedding-Calls nur einmal bezahlen |
 | Storage | SQLite | einfach, direkt im Dashboard lesbar |
@@ -42,14 +42,14 @@
 | Qualität | Ruff, pytest, pre-commit | Lint/Format/Tests vor jedem Commit |
 
 ### Startgrid
-- Chunking: `fixed_512`, `recursive_800_overlap_100`, `semantic`
-- Embedding: `paraphrase-multilingual-MiniLM-L12-v2`, `intfloat/multilingual-e5-small`, `BAAI/bge-m3`
+- Chunking: `fixed_512` (size 512, overlap 0), `recursive_800` (size 800, overlap 100), `semantic` (breakpoint_threshold 0.8)
+- Embedding: `minilm` (paraphrase-multilingual-MiniLM-L12-v2), `e5-small` (intfloat/multilingual-e5-small), `bge-m3` (BAAI/bge-m3)
 - Top-k: 3, 5, 10
 - Reranker: an / aus
 
 → 3 × 3 × 3 × 2 = **54 Varianten**
 
-**Baseline (fest in Config):** `fixed_512 / MiniLM / k=5 / kein Reranker` – entspricht typischen Tutorial-Defaults.
+**Baseline (fest in Config):** `fixed_512__minilm__k5__off` – entspricht typischen Tutorial-Defaults.
 
 ### Kostenregel
 - Nur **9 Indizes** bauen (Chunking × Embedding).
@@ -148,11 +148,11 @@ rag-eval-harness/
 
 #### M1 – Ingest & Chunking
 **Branch:** `feat/m1-ingest-chunking`
-- [ ] Dokumente laden (PDF via PyMuPDF, Markdown/Text direkt), Bereinigung
-- [ ] 3 Chunking-Strategien als Registry (`name -> function`)
-- [ ] Jeder Chunk speichert `start_char` / `end_char`
-- [ ] Chunks in `chunks`-Tabelle schreiben
-- [ ] Tests: Chunk-Grenzen decken das Dokument lückenlos ab (bzw. mit definiertem Overlap)
+- [x] Dokumente laden (PDF via PyMuPDF, Markdown/Text direkt), Bereinigung
+- [x] 3 Chunking-Strategien als Registry (`name -> function`)
+- [x] Jeder Chunk speichert `start_char` / `end_char`; es gilt immer `chunk.text == document.text[start_char:end_char]`
+- [x] Chunks in `chunks`-Tabelle schreiben
+- [x] Tests: Offsets konsistent, Chunks decken das Dokument lückenlos ab (bzw. mit definiertem Overlap)
 
 **DoD:** Pro Strategie werden Anzahl Chunks, Ø-Länge, Min/Max ausgegeben.
 
@@ -197,7 +197,7 @@ rag-eval-harness/
   - **Answer Relevance** – beantwortet die Antwort die Frage?
   - **Context Recall** – enthält der Kontext die Infos der Ground-Truth?
 - [ ] `unanswerable`: Score 1 bei korrekter Ablehnung
-- [ ] Temperatur 0, möglichst anderes Modell als der Generator
+- [ ] Temperatur 0, anderes Modell als der Generator
 
 **DoD:** Für 10 manuell geprüfte Beispiele liefert der Judge plausible Scores.
 
@@ -375,12 +375,22 @@ alwaysApply: true
 - Explanatory UI texts live in `app/content/*.md`, not inline in Python
 - Follow Conventional Commits for commit message suggestions
 - Do not modify files outside the scope of the current milestone
+- At the start of each milestone, follow "Git-Automatik" in SPECS.md section 8: verify the previous PR is merged, branch from up-to-date main, never merge PRs yourself
 ```
+
+### Git-Automatik (Cursor Agent)
+Zu Beginn jedes Milestones führt der Agent selbstständig aus:
+1. **Prüfen:** Working Tree sauber? Vorheriger Milestone-PR gemergt (`gh pr status` / `git log origin/main`)? Falls nicht → **stoppen und melden**, nicht weiterarbeiten.
+2. `git switch main && git pull`
+3. Branch mit dem Namen aus Abschnitt 5 anlegen (für Nicht-Milestone-Arbeit Schema aus Abschnitt 7).
+4. Während der Umsetzung: kleine, logische Commits im Conventional-Commits-Format.
+5. Nach erfüllter DoD: `ruff check`, `ruff format --check`, `pytest` → Checkboxen in `SPECS.md` abhaken → push → `gh pr create` mit Titel im Commit-Format und ausgefülltem PR-Template.
+6. **Nicht mergen.** Merge macht Marvin nach dem Self-Review.
 
 ### Workflow
 - Eine Agent-Session pro Milestone, `@SPECS.md` + Milestone-Nummer referenzieren
 - Vor dem Coden: Cursor einen Plan für den Milestone erstellen lassen, prüfen, dann umsetzen
-- Nach dem Milestone: DoD prüfen → Checkboxen abhaken → committen → PR → Squash-Merge
+- Nach dem Milestone: Self-Review des PRs → Squash-Merge → nächster Milestone
 - Vor M6 einen Dry-Run mit 5 Fragen × 2 Varianten
 - Erst mit 10 Fragen testen, dann hochskalieren
 
@@ -396,3 +406,4 @@ alwaysApply: true
 | `bge-m3` zu langsam auf dem Mac | durch `bge-small` ersetzen oder Embeddings einmalig vorab bauen |
 | Hit-Definition ungenau | Schwelle in Config, im README und auf Methodik-Seite dokumentieren |
 | Judge inkonsistent | Temperatur 0, Pydantic-Output, Stretch Goal 1 |
+| Milestone-Branch zweigt von veraltetem `main` ab | Git-Automatik Schritt 1 prüft gemergten PR vor dem Branchen |

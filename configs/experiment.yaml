@@ -1,3 +1,11 @@
+ingest:
+  drop_sections:
+    - Einzelnachweise
+    - Literatur
+    - Weblinks
+    - Siehe auch
+  toc_pattern: '^\d+(\.\d+)*\s+\S'
+
 chunking:
   - id: fixed_512
     strategy: fixed
@@ -7,9 +15,13 @@ chunking:
     strategy: recursive
     size: 800
     overlap: 100
+    min_cut_ratio: 0.5
   - id: semantic
     strategy: semantic
-    breakpoint_threshold: 0.8
+    breakpoint_percentile: 90
+    min_size: 200
+    max_size: 1000
+    embedding_model: paraphrase-multilingual-MiniLM-L12-v2
 
 embeddings:
   - id: minilm

@@ -1,5 +1,6 @@
 """Load and validate the experiment configuration."""
 
+import re
 from itertools import product
 from pathlib import Path
 from typing import Literal, Self
@@ -11,8 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validat
 class ChunkingSpec(BaseModel):
     """One chunking strategy and its parameters.
 
-    ``id`` is a label for variant ids. Size, overlap, and the semantic
-    breakpoint live in fields, not in the id string.
+    ``id`` is a label for variant ids. Sizes, overlap, the cut ratio, and the
+    semantic percentile live in fields, not in the id string.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -21,17 +22,34 @@ class ChunkingSpec(BaseModel):
     strategy: Literal["fixed", "recursive", "semantic"]
     size: int | None = Field(default=None, ge=1)
     overlap: int | None = Field(default=None, ge=0)
-    breakpoint_threshold: float | None = None
+    min_cut_ratio: float | None = Field(default=None, gt=0, le=1)
+    breakpoint_percentile: float | None = Field(default=None, ge=0, le=100)
+    min_size: int | None = Field(default=None, ge=1)
+    max_size: int | None = Field(default=None, ge=1)
+    embedding_model: str | None = None
 
     @model_validator(mode="after")
     def params_match_strategy(self) -> Self:
         """Require the parameters that belong to this strategy and no others."""
         expected = {
             "fixed": ("size", "overlap"),
-            "recursive": ("size", "overlap"),
-            "semantic": ("breakpoint_threshold",),
+            "recursive": ("size", "overlap", "min_cut_ratio"),
+            "semantic": (
+                "breakpoint_percentile",
+                "min_size",
+                "max_size",
+                "embedding_model",
+            ),
         }[self.strategy]
-        param_names = ("size", "overlap", "breakpoint_threshold")
+        param_names = (
+            "size",
+            "overlap",
+            "min_cut_ratio",
+            "breakpoint_percentile",
+            "min_size",
+            "max_size",
+            "embedding_model",
+        )
         missing = [name for name in expected if getattr(self, name) is None]
         unexpected = [
             name
@@ -41,6 +59,18 @@ class ChunkingSpec(BaseModel):
         if missing or unexpected:
             required = ", ".join(expected)
             raise ValueError(f"{self.id} ({self.strategy}) requires only {required}")
+        if self.strategy in {"fixed", "recursive"} and self.overlap is not None:
+            if self.size is not None and self.overlap >= self.size:
+                raise ValueError(f"{self.id} overlap must be smaller than size")
+        if (
+            self.strategy == "semantic"
+            and self.min_size is not None
+            and self.max_size is not None
+            and self.max_size < self.min_size
+        ):
+            raise ValueError(f"{self.id} max_size must be >= min_size")
+        if self.embedding_model is not None and not self.embedding_model.strip():
+            raise ValueError(f"{self.id} embedding_model must not be empty")
         return self
 
 
@@ -103,6 +133,25 @@ class LLMConfig(BaseModel):
     temperature: float
 
 
+class IngestSettings(BaseModel):
+    """Headings that end the body, and the table-of-contents line pattern."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    drop_sections: list[str] = Field(min_length=1)
+    toc_pattern: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def toc_pattern_compiles(self) -> Self:
+        """Reject a table-of-contents pattern that is not a valid regex."""
+        try:
+            re.compile(self.toc_pattern)
+        except re.error as exc:
+            message = f"invalid toc_pattern: {exc}"
+            raise ValueError(message) from exc
+        return self
+
+
 class PathsConfig(BaseModel):
     """Filesystem locations used by the harness."""
 
@@ -133,6 +182,7 @@ class ExperimentConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    ingest: IngestSettings
     chunking: list[ChunkingSpec] = Field(min_length=1)
     embeddings: list[EmbeddingSpec] = Field(min_length=1)
     top_k: list[int] = Field(min_length=1)
