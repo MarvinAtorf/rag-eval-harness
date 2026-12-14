@@ -1,0 +1,12 @@
+---
+description: Project rules for rag-eval-harness
+alwaysApply: true
+---
+- Code comments and docstrings in English
+- Type hints everywhere; Pydantic for all data crossing module boundaries
+- Every LLM and embedding call goes through `cache.py`
+- No hardcoded model names, paths or thresholds – always read from `experiment.yaml`
+- Strategies (chunking, embedding, reranker) are registered in a registry dict, never if/else chains
+- Explanatory UI texts live in `app/content/*.md`, not inline in Python
+- Follow Conventional Commits for commit message suggestions
+- Do not modify files outside the scope of the current milestone
