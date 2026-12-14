@@ -114,6 +114,7 @@ rag-eval-harness/
 - `question_id`, `question`, `ground_truth_answer`
 - `source_doc`, `source_passage`, `passage_start`, `passage_end`
 - `question_type`: `factual` | `multi_hop` | `unanswerable`
+- `evidence_spans`: Liste von `{start, end}`, absolute Offsets im bereinigten Dokument, eine Spanne pro Stützzitat; leer bei `unanswerable`. Jede Spanne entspricht exakt ihrem Zitat.
 
 **Variant**
 - `variant_id` (z. B. `recursive_800__e5-small__k5__rerank`)
@@ -161,6 +162,9 @@ rag-eval-harness/
 - [ ] Zufällige Passagen ziehen (unabhängig vom Chunking!)
 - [ ] LLM erzeugt Frage + Ground-Truth (Pydantic-validiert)
 - [ ] ca. 10 % `unanswerable`-Fragen
+- [ ] Evidence-Spans: `{start, end}` absolut im bereinigten Dokument, eine Spanne pro Stützzitat, leer bei `unanswerable`
+- [ ] Fragen in eigenen Worten (`max_shared_ngram`) und ohne Blocklist-Verweise
+- [ ] `rag-eval testset --force` schreibt eine vorhandene Datei neu
 - [ ] 10 Fragen manuell prüfen, schlechte entfernen
 - [ ] Speichern als `testset.jsonl`
 
@@ -171,8 +175,8 @@ rag-eval-harness/
 - [ ] 9 Chroma-Collections bauen, Embeddings gecacht
 - [ ] Retrieval mit `k_max`, Slice auf 3/5/10
 - [ ] Reranker-Pfad: `k=20` → Cross-Encoder → Top-k
-- [ ] **Hit-Definition:** Chunk überschneidet `source_passage` zu ≥ 50 % (Schwelle in Config)
-- [ ] Metriken: `Hit@k`, `MRR`, Latenz
+- [ ] **Hit-Definition:** Ein abgerufener Chunk ist ein Treffer, wenn er mindestens `hit_overlap_threshold` eines Evidence-Spans abdeckt. Bei `multi_hop` zusätzlich Evidence-Recall (Anteil der Spans, die das Top-k abdeckt).
+- [ ] Metriken: `Hit@k`, `MRR`, Latenz. Items vom Typ `unanswerable` gehen nicht in Hit@k und MRR ein.
 - [ ] Baseline-Variante wird immer mitgeführt und markiert
 - [ ] Tests für `hit@k` und `MRR` mit Mini-Beispielen
 
