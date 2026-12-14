@@ -3,9 +3,11 @@
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
-from rag_eval.config import ChunkingSpec, load_config
+from rag_eval.config import ChunkingSpec, ExperimentConfig, load_config
+from rag_eval.config import TestsetSettings as SamplingSettings
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,6 +32,44 @@ def test_start_grid_has_54_variants_and_one_baseline() -> None:
         "Siehe auch",
     ]
     assert config.ingest.toc_pattern == r"^\d+(\.\d+)*\s+\S"
+    assert config.testset.target_count == 56
+    assert config.testset.max_shared_ngram == 5
+    assert config.testset.refusal_answer == "nicht im Kontext"
+    assert config.testset.blocklist == [
+        "Text",
+        "Abschnitt",
+        "Passage",
+        "oben",
+        "hier genannt",
+        "dieser Artikel",
+    ]
+
+
+def test_testset_ratios_must_sum_to_one() -> None:
+    raw = yaml.safe_load(
+        (ROOT / "configs" / "experiment.yaml").read_text(encoding="utf-8")
+    )
+    raw["testset"]["factual_ratio"] = 0.5
+    with pytest.raises(ValidationError):
+        ExperimentConfig.model_validate(raw)
+
+
+def test_testset_passage_window_must_be_ordered() -> None:
+    with pytest.raises(ValidationError):
+        SamplingSettings(
+            target_count=4,
+            factual_ratio=0.5,
+            multi_hop_ratio=0.25,
+            unanswerable_ratio=0.25,
+            passage_min_chars=80,
+            passage_max_chars=40,
+            seed=1,
+            review_sample=2,
+            max_tokens=32,
+            refusal_answer="nicht im Kontext",
+            max_shared_ngram=5,
+            blocklist=["Text"],
+        )
 
 
 def test_chunking_spec_rejects_parameters_from_another_strategy() -> None:
