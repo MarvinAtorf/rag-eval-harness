@@ -87,10 +87,12 @@ def _call_anthropic[ModelT: BaseModel](
 ) -> ModelT:
     """Call Claude and parse the response into ``output_type``.
 
-    The installed SDK types omit ``temperature``. The Messages API still
-    accepts it, so the configured value is sent in the request body.
+    The Messages API rejects a temperature field, so the configured value is
+    not sent. Callers still pass it, and the cache key includes it.
     """
     from anthropic import Anthropic
+
+    del temperature
 
     message = Anthropic().messages.parse(
         model=model,
@@ -98,7 +100,6 @@ def _call_anthropic[ModelT: BaseModel](
         system=system,
         messages=[{"role": "user", "content": prompt}],
         output_format=output_type,
-        extra_body={"temperature": temperature},
     )
     parsed = message.parsed_output
     if not isinstance(parsed, output_type):
