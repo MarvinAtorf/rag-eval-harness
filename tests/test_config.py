@@ -102,6 +102,8 @@ def test_start_grid_has_54_variants_and_one_baseline() -> None:
     assert config.dashboard.bootstrap_seed == 42
     assert config.dashboard.ci_level == 0.95
     assert config.dashboard.reference_chunking == "fixed_512"
+    assert config.paths.results_db == Path("results/results.db")
+    assert config.paths.demo_db == Path("results/demo.db")
 
 
 def test_dashboard_settings_do_not_change_stored_hashes() -> None:

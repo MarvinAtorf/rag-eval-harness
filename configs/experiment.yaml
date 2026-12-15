@@ -173,6 +173,7 @@ paths:
   raw_dir: data/raw
   testset: data/testset.jsonl
   results_db: results/results.db
+  demo_db: results/demo.db
   cache_dir: .cache
   chroma_dir: .cache/chroma
 
