@@ -1,0 +1,1 @@
+Die drei Karten vergleichen die Tutorial-Baseline, denselben Aufbau mit nur einem anderen Embedding und die beste beurteilte Variante. So ist sichtbar, welcher Teil des Gewinns vom Embedding kommt. Die Balken zeigen die beurteilten Varianten; Hit@k, MRR und Correctness haben ein 95-%-Bootstrap-Intervall.
