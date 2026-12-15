@@ -439,6 +439,8 @@ def test_cli_writes_once_unless_forced(
         "raw_dir": str(raw_dir),
         "testset": str(tmp_path / "testset.jsonl"),
         "results_db": str(tmp_path / "results.db"),
+        "demo_db": str(tmp_path / "demo.db"),
+        "attribution": str(tmp_path / "attribution.yaml"),
         "cache_dir": str(tmp_path / "cache"),
         "chroma_dir": str(tmp_path / "chroma"),
     }
