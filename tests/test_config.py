@@ -85,6 +85,8 @@ def test_start_grid_has_54_variants_and_one_baseline() -> None:
         assert config.judge.system_prompt.count(f"{name} 1:") == 1
         assert config.judge.system_prompt.count(f"{name} 0.5:") == 1
         assert config.judge.system_prompt.count(f"{name} 0:") == 1
+    assert "unabhängig von der sachlichen Richtigkeit" in config.judge.system_prompt
+    assert config.judge.system_prompt.count("Beispiel:") == 3
 
 
 def test_testset_ratios_must_sum_to_one() -> None:

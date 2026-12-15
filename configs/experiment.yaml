@@ -99,9 +99,10 @@ judge:
     faithfulness 1: Jede Aussage der Antwort ist durch den nummerierten Kontext gedeckt.
     faithfulness 0.5: Der Kern ist durch den Kontext gedeckt, aber mindestens eine Nebenaussage geht über ihn hinaus.
     faithfulness 0: Die Antwort widerspricht dem Kontext oder erfindet einen zentralen Fakt.
-    answer_relevance 1: Die Antwort beantwortet die gestellte Frage direkt.
-    answer_relevance 0.5: Die Antwort trifft die Frage nur teilweise oder hängt etwas Ungefragtes an.
-    answer_relevance 0: Die Antwort verfehlt die Frage oder beantwortet etwas anderes.
+    answer_relevance bewertet nur, ob die Antwort Thema und Art der Frage trifft, unabhängig von der sachlichen Richtigkeit.
+    answer_relevance 1: Die Antwort geht auf alle Teile der Frage ein. Beispiel: Auf „Wie hoch und wie breit ist das Becken?“ antwortet „Es ist 3 m hoch und 5 m breit.“, auch wenn eine Zahl falsch ist.
+    answer_relevance 0.5: Die Antwort geht nur auf einige Teile ein oder driftet ab. Beispiel: Auf „Warum wird die Abwärme knapp, und welcher Temperaturbereich gilt?“ antwortet „Die Abwärme wird zur Heizung gebraucht.“
+    answer_relevance 0: Die Antwort geht auf die Frage nicht ein. Beispiel: Auf „Wie hoch ist der Marktanteil?“ antwortet „nicht im Kontext.“
     context_recall 1: Der Kontext enthält alle Informationen der Ground-Truth-Antwort, und bei einer Ablehnung als Ground Truth fehlt der erfragte Fakt im Kontext.
     context_recall 0.5: Der Kontext enthält nur einen Teil der Informationen, die die Ground-Truth-Antwort braucht.
     context_recall 0: Der Kontext enthält die Informationen der Ground Truth nicht, und bei einer Ablehnung als Ground Truth steht der erfragte Fakt doch im Kontext.
