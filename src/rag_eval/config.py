@@ -111,6 +111,17 @@ class RetrievalSettings(BaseModel):
     k_max_with_reranker: int = Field(ge=1)
 
 
+class DashboardSettings(BaseModel):
+    """Bootstrap intervals and the chunking used to rebuild document text."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bootstrap_resamples: int = Field(ge=1)
+    bootstrap_seed: int
+    ci_level: float = Field(gt=0, lt=1)
+    reference_chunking: str = Field(min_length=1)
+
+
 class RunnerSettings(BaseModel):
     """How many variants to judge, and how LLM calls are paced."""
 
@@ -327,6 +338,7 @@ class ExperimentConfig(BaseModel):
     baseline: BaselineSpec
     retrieval: RetrievalSettings
     runner: RunnerSettings
+    dashboard: DashboardSettings
     llm: LLMConfig
     generation: GenerationSettings
     judge: JudgeSettings
@@ -379,6 +391,8 @@ class ExperimentConfig(BaseModel):
         if unknown:
             preview = ", ".join(unknown)
             raise ValueError(f"runner extra_variants not in the grid: {preview}")
+        if self.dashboard.reference_chunking not in chunking_ids:
+            raise ValueError("dashboard reference_chunking is not in the grid")
         return self
 
 
@@ -432,7 +446,8 @@ def experiment_hash(config: ExperimentConfig) -> str:
 def retrieval_config_hash(config: ExperimentConfig) -> str:
     """Hash the settings that change stored retrieval rows.
 
-    Prompts, prices, testset sampling, paths, and runner limits are omitted.
+    Prompts, prices, testset sampling, paths, runner limits, and dashboard
+    settings are omitted.
     ``top_n`` is omitted because it does not change the retrieved chunks.
     """
     payload = {
