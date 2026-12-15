@@ -14,8 +14,16 @@ def embed_texts(
     model_name: str,
     texts: list[str],
     cache_dir: Path,
+    *,
+    normalize: bool,
+    batch_size: int,
+    device: str,
 ) -> list[list[float]]:
-    """Return embeddings, reading and writing ``cache_dir`` around model calls."""
+    """Return embeddings, reading and writing ``cache_dir`` around model calls.
+
+    The caller applies any query or passage prefix before this call. The cache
+    key includes that exact string and whether the vectors were normalized.
+    """
     if not texts:
         return []
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -24,18 +32,24 @@ def embed_texts(
     missing_indexes: list[int] = []
     with Cache(str(cache_dir)) as cache:
         for index, text in enumerate(texts):
-            cached = cache.get(_cache_key(model_name, text))
+            cached = cache.get(_cache_key(model_name, text, normalize))
             if isinstance(cached, list):
                 found[index] = cached
             else:
                 missing_texts.append(text)
                 missing_indexes.append(index)
         if missing_texts:
-            encoded = encode(model_name, missing_texts)
+            encoded = encode(
+                model_name,
+                missing_texts,
+                normalize=normalize,
+                batch_size=batch_size,
+                device=device,
+            )
             for index, vector, text in zip(
                 missing_indexes, encoded, missing_texts, strict=True
             ):
-                cache.set(_cache_key(model_name, text), vector)
+                cache.set(_cache_key(model_name, text, normalize), vector)
                 found[index] = vector
     return [found[index] for index in range(len(texts))]
 
@@ -114,9 +128,10 @@ def _call_anthropic[ModelT: BaseModel](
     return parsed
 
 
-def _cache_key(model_name: str, text: str) -> str:
+def _cache_key(model_name: str, text: str, normalize: bool) -> str:
     digest = hashlib.sha256(text.encode()).hexdigest()
-    return f"{model_name}:{digest}"
+    flag = "norm" if normalize else "raw"
+    return f"{model_name}:{flag}:{digest}"
 
 
 def _llm_cache_key(

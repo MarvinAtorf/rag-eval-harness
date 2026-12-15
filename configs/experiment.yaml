@@ -26,10 +26,22 @@ chunking:
 embeddings:
   - id: minilm
     model: paraphrase-multilingual-MiniLM-L12-v2
+    query_prefix: ""
+    passage_prefix: ""
+    normalize: true
+    batch_size: 32
   - id: e5-small
     model: intfloat/multilingual-e5-small
+    query_prefix: "query: "
+    passage_prefix: "passage: "
+    normalize: true
+    batch_size: 32
   - id: bge-m3
     model: BAAI/bge-m3
+    query_prefix: ""
+    passage_prefix: ""
+    normalize: true
+    batch_size: 8
 
 top_k:
   - 3
@@ -92,6 +104,8 @@ testset:
     - laut den Angaben
     - laut Definition
     - beschrieben
+
+device: auto
 
 paths:
   raw_dir: data/raw
