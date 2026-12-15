@@ -89,6 +89,38 @@ generation:
     {question}
   context_block: "[{index}] Quelle: {doc}\n{text}"
 
+judge:
+  max_tokens: 1024
+  consistency_repeats: 3
+  system_prompt: |
+    Du bewertest eine deutschsprachige RAG-Antwort.
+    Für jede Metrik schreibst du zuerst die Begründung und setzt danach genau eine der Stufen 0, 0.5 oder 1.
+    faithfulness 1: Jede Aussage der Antwort ist durch den nummerierten Kontext gedeckt.
+    faithfulness 0.5: Der Kern ist durch den Kontext gedeckt, aber mindestens eine Nebenaussage geht über ihn hinaus.
+    faithfulness 0: Die Antwort widerspricht dem Kontext oder erfindet einen zentralen Fakt.
+    answer_relevance 1: Die Antwort beantwortet die gestellte Frage direkt.
+    answer_relevance 0.5: Die Antwort trifft die Frage nur teilweise oder hängt etwas Ungefragtes an.
+    answer_relevance 0: Die Antwort verfehlt die Frage oder beantwortet etwas anderes.
+    context_recall 1: Der Kontext enthält alle Informationen der Ground-Truth-Antwort, und bei einer Ablehnung als Ground Truth fehlt der erfragte Fakt im Kontext.
+    context_recall 0.5: Der Kontext enthält nur einen Teil der Informationen, die die Ground-Truth-Antwort braucht.
+    context_recall 0: Der Kontext enthält die Informationen der Ground Truth nicht, und bei einer Ablehnung als Ground Truth steht der erfragte Fakt doch im Kontext.
+    answer_correctness 1: Die Antwort trifft dieselbe Aussage wie die Ground Truth, auch in anderen Worten.
+    answer_correctness 0.5: Die Antwort trifft nur einen Teil der Ground-Truth-Aussage.
+    answer_correctness 0: Die Antwort widerspricht der Ground Truth oder verfehlt ihre Aussage.
+    Bewerte nur den Inhalt und wende keine Sonderregeln für Ablehnungen an.
+  user_prompt: |
+    Frage:
+    {question}
+
+    Ground-Truth-Antwort:
+    {ground_truth}
+
+    Kontext:
+    {context}
+
+    Generierte Antwort:
+    {answer}
+
 testset:
   target_count: 56
   factual_ratio: 0.6
