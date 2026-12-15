@@ -42,7 +42,17 @@ def test_start_grid_has_54_variants_and_one_baseline() -> None:
         "oben",
         "hier genannt",
         "dieser Artikel",
+        "genannt",
+        "laut der Beschreibung",
+        "laut den Angaben",
+        "laut Definition",
+        "beschrieben",
     ]
+    assert config.testset.max_evidence_word_overlap == 0.6
+    assert config.testset.min_answer_grounding == 0.5
+    assert config.testset.max_digit_ratio == 0.25
+    assert config.testset.max_short_line_ratio == 0.5
+    assert config.testset.short_line_chars == 40
 
 
 def test_testset_ratios_must_sum_to_one() -> None:
@@ -68,6 +78,11 @@ def test_testset_passage_window_must_be_ordered() -> None:
             max_tokens=32,
             refusal_answer="nicht im Kontext",
             max_shared_ngram=5,
+            max_evidence_word_overlap=0.6,
+            min_answer_grounding=0.5,
+            max_digit_ratio=0.25,
+            max_short_line_ratio=0.5,
+            short_line_chars=40,
             blocklist=["Text"],
         )
 

@@ -168,6 +168,11 @@ class TestsetSettings(BaseModel):
     max_tokens: int = Field(ge=1)
     refusal_answer: str = Field(min_length=1)
     max_shared_ngram: int = Field(ge=1)
+    max_evidence_word_overlap: float = Field(ge=0, le=1)
+    min_answer_grounding: float = Field(ge=0, le=1)
+    max_digit_ratio: float = Field(ge=0, le=1)
+    max_short_line_ratio: float = Field(ge=0, le=1)
+    short_line_chars: int = Field(ge=1)
     blocklist: list[str] = Field(min_length=1)
 
     @model_validator(mode="after")

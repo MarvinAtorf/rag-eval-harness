@@ -20,6 +20,143 @@ ProgressFn = Callable[[int, int], None]
 _WORD = re.compile(r"[^\W_]+", re.UNICODE)
 _SENTENCE_END = re.compile(r"[.!?]")
 _QUESTION_TYPES: tuple[QuestionType, ...] = ("factual", "multi_hop", "unanswerable")
+_STOPWORDS = frozenset(
+    word.casefold()
+    for word in (
+        "der",
+        "die",
+        "das",
+        "den",
+        "dem",
+        "des",
+        "ein",
+        "eine",
+        "einer",
+        "einem",
+        "einen",
+        "eines",
+        "und",
+        "oder",
+        "aber",
+        "doch",
+        "sowie",
+        "bzw",
+        "beziehungsweise",
+        "in",
+        "im",
+        "ins",
+        "an",
+        "am",
+        "ans",
+        "auf",
+        "aufs",
+        "aus",
+        "bei",
+        "beim",
+        "mit",
+        "nach",
+        "von",
+        "vom",
+        "vor",
+        "zu",
+        "zum",
+        "zur",
+        "über",
+        "unter",
+        "zwischen",
+        "durch",
+        "für",
+        "ohne",
+        "gegen",
+        "um",
+        "bis",
+        "seit",
+        "während",
+        "als",
+        "wie",
+        "so",
+        "dass",
+        "daß",
+        "wenn",
+        "weil",
+        "ob",
+        "da",
+        "nicht",
+        "nur",
+        "auch",
+        "noch",
+        "schon",
+        "sehr",
+        "mehr",
+        "weniger",
+        "ist",
+        "sind",
+        "war",
+        "waren",
+        "wird",
+        "werden",
+        "wurde",
+        "wurden",
+        "hat",
+        "haben",
+        "hatte",
+        "hatten",
+        "sein",
+        "seine",
+        "seinem",
+        "seinen",
+        "seiner",
+        "kann",
+        "können",
+        "muss",
+        "müssen",
+        "soll",
+        "sollen",
+        "sich",
+        "er",
+        "sie",
+        "es",
+        "wir",
+        "ihr",
+        "ihn",
+        "ihm",
+        "ihnen",
+        "man",
+        "dieser",
+        "diese",
+        "dieses",
+        "diesen",
+        "diesem",
+        "jener",
+        "jene",
+        "jenes",
+        "welche",
+        "welcher",
+        "welches",
+        "welchem",
+        "welchen",
+        "was",
+        "wer",
+        "wo",
+        "wann",
+        "warum",
+        "wieso",
+        "weshalb",
+        "hier",
+        "dort",
+        "dann",
+        "also",
+        "dabei",
+        "dadurch",
+        "dafür",
+        "damit",
+        "davon",
+        "dazu",
+        "deren",
+        "dessen",
+        "denen",
+    )
+)
 
 
 class EvidenceSpan(BaseModel):
@@ -155,11 +292,15 @@ def passage_sequence(
     by_id = {document.doc_id: document for document in documents}
     pools: dict[str, list[tuple[int, int]]] = {}
     for document in documents:
-        spans = window_spans(
-            document.text,
-            settings.passage_min_chars,
-            settings.passage_max_chars,
-        )
+        spans = [
+            span
+            for span in window_spans(
+                document.text,
+                settings.passage_min_chars,
+                settings.passage_max_chars,
+            )
+            if not is_table_like(document.text[span[0] : span[1]], settings)
+        ]
         rng.shuffle(spans)
         pools[document.doc_id] = spans
     order = list(pools)
@@ -228,6 +369,73 @@ def matches_blocklist(question: str, phrases: list[str]) -> bool:
     return False
 
 
+def content_words(text: str) -> list[str]:
+    """Return casefolded words with German stopwords removed."""
+    return [word for word in words(text) if word not in _STOPWORDS]
+
+
+def evidence_word_overlap(question: str, quote: str) -> float:
+    """Share of the question's content words that also occur in ``quote``."""
+    question_words = content_words(question)
+    if not question_words:
+        return 1.0
+    quote_words = set(content_words(quote))
+    hits = sum(word in quote_words for word in question_words)
+    return hits / len(question_words)
+
+
+def answer_word_coverage(answer: str, quotes: list[str]) -> float:
+    """Share of the answer's content words that occur in any evidence quote."""
+    answer_words = content_words(answer)
+    if not answer_words:
+        return 0.0
+    quote_words: set[str] = set()
+    for quote in quotes:
+        quote_words.update(content_words(quote))
+    hits = sum(word in quote_words for word in answer_words)
+    return hits / len(answer_words)
+
+
+def is_table_like(text: str, settings: TestsetSettings) -> bool:
+    """Return whether a window looks like a table or a list of short lines."""
+    visible = [char for char in text if not char.isspace()]
+    if not visible:
+        return True
+    digit_ratio = sum(char.isdigit() for char in visible) / len(visible)
+    if digit_ratio > settings.max_digit_ratio:
+        return True
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    if not lines:
+        return True
+    short = sum(len(line) < settings.short_line_chars for line in lines)
+    return short / len(lines) > settings.max_short_line_ratio
+
+
+def _quote_text(item: TestItem, span: EvidenceSpan) -> str:
+    start = span.start - item.passage_start
+    end = span.end - item.passage_start
+    return item.source_passage[start:end]
+
+
+def filter_failures(item: TestItem, settings: TestsetSettings) -> list[str]:
+    """Name the new acceptance checks that ``item`` fails."""
+    reasons: list[str] = []
+    if matches_blocklist(item.question, settings.blocklist):
+        reasons.append("blocklist")
+    if is_table_like(item.source_passage, settings):
+        reasons.append("table")
+    if item.question_type == "unanswerable":
+        return reasons
+    quotes = [_quote_text(item, span) for span in item.evidence_spans]
+    limit = settings.max_evidence_word_overlap
+    if any(evidence_word_overlap(item.question, quote) >= limit for quote in quotes):
+        reasons.append("evidence_overlap")
+    covered = answer_word_coverage(item.ground_truth_answer, quotes)
+    if covered < settings.min_answer_grounding:
+        reasons.append("answer_grounding")
+    return reasons
+
+
 def validate_draft(
     draft: DraftQuestion,
     passage: Passage,
@@ -243,11 +451,21 @@ def validate_draft(
     spans = _VALIDATORS[question_type](draft, passage)
     if spans is None:
         return None
+    if is_table_like(passage.text, settings):
+        return None
     if question_type == "unanswerable":
         answer = settings.refusal_answer
     else:
         answer = draft.ground_truth_answer.strip()
         if not answer or answer == settings.refusal_answer:
+            return None
+        quotes = [passage.document.text[span.start : span.end] for span in spans]
+        if any(
+            evidence_word_overlap(question, quote) >= settings.max_evidence_word_overlap
+            for quote in quotes
+        ):
+            return None
+        if answer_word_coverage(answer, quotes) < settings.min_answer_grounding:
             return None
     return TestItem(
         question_id="pending",

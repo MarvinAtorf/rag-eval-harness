@@ -19,8 +19,12 @@ from rag_eval.testset import (
     Passage,
     QuestionType,
     allocate_types,
+    answer_word_coverage,
     build_completion,
+    content_words,
+    evidence_word_overlap,
     generate_testset,
+    is_table_like,
     load_testset,
     matches_blocklist,
     paragraph_spans,
@@ -58,6 +62,11 @@ def _settings(**overrides: object) -> SamplingSettings:
         "max_tokens": 32,
         "refusal_answer": "nicht im Kontext",
         "max_shared_ngram": 5,
+        "max_evidence_word_overlap": 0.6,
+        "min_answer_grounding": 0.5,
+        "max_digit_ratio": 0.25,
+        "max_short_line_ratio": 0.5,
+        "short_line_chars": 40,
         "blocklist": _BLOCKLIST,
     }
     values.update(overrides)
@@ -72,7 +81,8 @@ def _config(settings: SamplingSettings | None = None) -> ExperimentConfig:
 
 
 def _paragraph(prefix: str, index: int) -> str:
-    tokens = " ".join(f"{prefix}{index}{token:02d}" for token in range(10))
+    label = "abcdefghij"[index]
+    tokens = " ".join(f"{prefix}{label}wort{token}" for token in "abcdefgh")
     return f"{tokens}."
 
 
@@ -84,6 +94,11 @@ def _documents() -> list[Document]:
     return documents
 
 
+def _anchored(snippet: str) -> str:
+    tokens = content_words(snippet) or words(snippet)
+    return tokens[0]
+
+
 def _good(passage: Passage, question_type: QuestionType) -> DraftQuestion:
     if question_type == "unanswerable":
         return DraftQuestion(
@@ -92,15 +107,17 @@ def _good(passage: Passage, question_type: QuestionType) -> DraftQuestion:
             supporting_quotes=[],
         )
     first = passage.text[:12]
+    question = "Weshalb qualmt der Kessel gerade am Montagmorgen?"
     if question_type == "multi_hop":
+        last = passage.text[-12:]
         return DraftQuestion(
-            question="Weshalb qualmt der Kessel gerade am Montagmorgen?",
-            ground_truth_answer="Zwei Ursachen kommen zusammen.",
-            supporting_quotes=[first, passage.text[-12:]],
+            question=question,
+            ground_truth_answer=f"{_anchored(first)} {_anchored(last)}",
+            supporting_quotes=[first, last],
         )
     return DraftQuestion(
-        question="Weshalb qualmt der Kessel gerade am Montagmorgen?",
-        ground_truth_answer="Ein einzelner Defekt.",
+        question=question,
+        ground_truth_answer=_anchored(first),
         supporting_quotes=[first],
     )
 
@@ -220,6 +237,68 @@ def test_copied_question_is_skipped() -> None:
     assert len(items) == 1
     assert calls["n"] == 2
     assert items[0].question_type == "factual"
+
+
+def test_reordered_evidence_copy_is_rejected() -> None:
+    settings = _settings()
+    question = "Theta eta zeta epsilon delta gamma beta alpha?"
+    quote = "alpha beta gamma delta epsilon zeta eta theta"
+    assert evidence_word_overlap(question, quote) >= settings.max_evidence_word_overlap
+    assert not shares_ngram(question, quote, settings.max_shared_ngram)
+    passage = Passage(
+        document=Document(doc_id="a.txt", text=f"Intro. {quote}."),
+        start=7,
+        end=7 + len(quote),
+    )
+    draft = DraftQuestion(
+        question=question,
+        ground_truth_answer="alpha theta",
+        supporting_quotes=[quote],
+    )
+    assert validate_draft(draft, passage, "factual", settings) is None
+
+
+def test_ungrounded_answer_is_rejected() -> None:
+    settings = _settings()
+    quote = "Die Hauptstadt heisst Berlin."
+    assert answer_word_coverage("Berlin Hauptstadt", [quote]) == 1
+    assert answer_word_coverage("Paris Metropole", [quote]) == 0
+    passage = Passage(
+        document=Document(doc_id="a.txt", text=quote),
+        start=0,
+        end=len(quote),
+    )
+    draft = DraftQuestion(
+        question="Wo liegt das Regierungsviertel der Bundesrepublik?",
+        ground_truth_answer="Paris Metropole",
+        supporting_quotes=[quote],
+    )
+    assert validate_draft(draft, passage, "factual", settings) is None
+
+
+def test_table_windows_are_skipped() -> None:
+    settings = _settings(passage_min_chars=40, passage_max_chars=400)
+    prose = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda. " * 4
+    table = "\n".join(f"{index} Land {index}" for index in range(30))
+    documents = [
+        Document(doc_id="prose.txt", text=prose),
+        Document(doc_id="table.txt", text=table),
+    ]
+    assert is_table_like(table, settings)
+    assert not is_table_like(prose, settings)
+    chosen = passage_sequence(documents, settings)
+    assert chosen
+    assert {passage.document.doc_id for passage in chosen} == {"prose.txt"}
+
+
+def test_new_blocklist_phrases_are_rejected() -> None:
+    assert matches_blocklist("Welche Arten werden genannt?", ["genannt"])
+    assert matches_blocklist("Das wird beschrieben.", ["beschrieben"])
+    assert matches_blocklist(
+        "Was steht laut der Beschreibung fest?",
+        ["laut der Beschreibung"],
+    )
+    assert not matches_blocklist("Die sogenannte Anlage steht.", ["genannt"])
 
 
 def test_blocklist_question_is_rejected() -> None:
