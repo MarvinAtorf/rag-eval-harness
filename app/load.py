@@ -30,6 +30,19 @@ def resolve_path(path: Path) -> Path:
     return from_repo if from_repo.exists() else from_cwd
 
 
+def select_database(results_db: Path, demo_db: Path) -> Path:
+    """Prefer the local results database and fall back to the committed demo.
+
+    When neither file exists, the local path is returned so the missing-file
+    error still names that location.
+    """
+    primary = resolve_path(results_db)
+    if primary.is_file():
+        return primary
+    fallback = resolve_path(demo_db)
+    return fallback if fallback.is_file() else primary
+
+
 @st.cache_data(show_spinner=False)
 def load_experiment(config_path: str, mtime_ns: int) -> ExperimentConfig:
     """Load experiment.yaml. ``mtime_ns`` invalidates the cache."""

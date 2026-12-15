@@ -13,6 +13,7 @@ from load import (
     load_markdown,
     load_runs,
     resolve_path,
+    select_database,
 )
 from rag_eval.config import ExperimentConfig
 from rag_eval.dashboard import EvalBundle, RunRecord, VariantSeries, filter_series
@@ -38,10 +39,12 @@ def open_page(title: str) -> Page:
         st.error(f"Konfiguration nicht gefunden: {config_path}")
         st.stop()
     config = load_experiment(str(config_path), config_path.stat().st_mtime_ns)
-    database = resolve_path(config.paths.results_db)
+    database = select_database(config.paths.results_db, config.paths.demo_db)
     testset = resolve_path(config.paths.testset)
     if not database.is_file():
-        st.error(f"Ergebnisdatenbank nicht gefunden: {database}")
+        primary = resolve_path(config.paths.results_db)
+        fallback = resolve_path(config.paths.demo_db)
+        st.error(f"Ergebnisdatenbank nicht gefunden: {primary} oder {fallback}")
         st.stop()
     if not testset.is_file():
         st.error(f"Testset nicht gefunden: {testset}")
