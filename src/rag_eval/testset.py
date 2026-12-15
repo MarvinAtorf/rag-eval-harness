@@ -494,6 +494,20 @@ def generate_testset(
     return assign_ids(items)
 
 
+def overlapping_evidence(items: list[TestItem]) -> list[tuple[str, str]]:
+    """Return question pairs in one document whose evidence spans overlap."""
+    grouped: dict[str, list[TestItem]] = {}
+    for item in items:
+        grouped.setdefault(item.source_doc, []).append(item)
+    pairs: list[tuple[str, str]] = []
+    for group in grouped.values():
+        for index, left in enumerate(group):
+            for right in group[index + 1 :]:
+                if _evidence_overlaps(left, right):
+                    pairs.append((left.question_id, right.question_id))
+    return pairs
+
+
 def supplement_testset(
     documents: list[Document],
     config: ExperimentConfig,
@@ -501,17 +515,26 @@ def supplement_testset(
     kept: list[TestItem],
     minimum: int,
     on_progress: ProgressFn | None = None,
+    blocked: list[tuple[str, int, int]] | None = None,
 ) -> list[TestItem]:
-    """Add questions on unused passages until ``minimum`` items remain."""
+    """Add questions until ``minimum`` items remain.
+
+    A candidate window is skipped when it overlaps the passage of an item
+    already in the set, including items accepted earlier in this call.
+    ``blocked`` spans are treated the same way, so a dropped passage is not
+    drawn again.
+    """
     if len(kept) >= minimum:
-        return assign_ids(kept)
+        return _require_disjoint_evidence(assign_ids(kept))
     settings = config.testset
-    used = {(item.source_doc, item.passage_start, item.passage_end) for item in kept}
-    passages = [
-        passage
-        for passage in passage_sequence(documents, settings)
-        if (passage.document.doc_id, passage.start, passage.end) not in used
-    ]
+    occupied: dict[str, list[tuple[int, int]]] = {}
+    for item in kept:
+        occupied.setdefault(item.source_doc, []).append(
+            (item.passage_start, item.passage_end)
+        )
+    for doc_id, start, end in blocked or []:
+        occupied.setdefault(doc_id, []).append((start, end))
+    passages = passage_sequence(documents, settings)
     target = Counter(allocate_types(minimum, settings))
     have = Counter(item.question_type for item in kept)
     needed: list[QuestionType] = []
@@ -523,9 +546,15 @@ def supplement_testset(
         needed.append(_QUESTION_TYPES[cycle_index % len(_QUESTION_TYPES)])
         cycle_index += 1
     extra = _fill_slots(
-        passages, needed, complete, settings, on_progress, already=len(kept)
+        passages,
+        needed,
+        complete,
+        settings,
+        on_progress,
+        already=len(kept),
+        occupied=occupied,
     )
-    return assign_ids([*kept, *extra])
+    return _require_disjoint_evidence(assign_ids([*kept, *extra]))
 
 
 def without_questions(items: list[TestItem], question_ids: set[str]) -> list[TestItem]:
@@ -652,6 +681,21 @@ def _overlaps(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
     return any(
         start < other_end and other_start < end for other_start, other_end in spans
     )
+
+
+def _evidence_overlaps(left: TestItem, right: TestItem) -> bool:
+    others = [(span.start, span.end) for span in right.evidence_spans]
+    return any(_overlaps(span.start, span.end, others) for span in left.evidence_spans)
+
+
+def _require_disjoint_evidence(items: list[TestItem]) -> list[TestItem]:
+    """Reject a set in which two questions rest on overlapping evidence."""
+    shared = overlapping_evidence(items)
+    if shared:
+        left, right = shared[0]
+        message = f"overlapping evidence spans between {left} and {right}"
+        raise RuntimeError(message)
+    return items
 
 
 def _take_round_robin(
@@ -815,6 +859,7 @@ def _fill_slots(
     on_progress: ProgressFn | None,
     *,
     already: int,
+    occupied: dict[str, list[tuple[int, int]]] | None = None,
 ) -> list[TestItem]:
     items: list[TestItem] = []
     cursor = 0
@@ -823,12 +868,19 @@ def _fill_slots(
         while cursor < len(passages):
             passage = passages[cursor]
             cursor += 1
+            doc_id = passage.document.doc_id
+            if occupied is not None and _overlaps(
+                passage.start, passage.end, occupied.get(doc_id, [])
+            ):
+                continue
             try:
                 draft = complete(passage, question_type)
             except (ValidationError, ValueError):
                 continue
             accepted = validate_draft(draft, passage, question_type, settings)
             if accepted is not None:
+                if occupied is not None:
+                    occupied.setdefault(doc_id, []).append((passage.start, passage.end))
                 break
         if accepted is None:
             kept = already + len(items)

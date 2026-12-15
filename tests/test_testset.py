@@ -16,8 +16,10 @@ from rag_eval.config import TestsetSettings as SamplingSettings
 from rag_eval.ingest import Document
 from rag_eval.testset import (
     DraftQuestion,
+    EvidenceSpan,
     Passage,
     QuestionType,
+    TestItem,
     allocate_types,
     answer_word_coverage,
     build_completion,
@@ -27,6 +29,7 @@ from rag_eval.testset import (
     is_table_like,
     load_testset,
     matches_blocklist,
+    overlapping_evidence,
     paragraph_spans,
     passage_sequence,
     shares_ngram,
@@ -308,6 +311,99 @@ def test_blocklist_question_is_rejected() -> None:
     rejected = draft.model_copy(update={"question": "Was steht oben im Bericht?"})
     assert validate_draft(rejected, passage, "factual", _settings()) is None
     assert validate_draft(draft, passage, "factual", _settings()) is not None
+
+
+def _item(
+    question_id: str,
+    source_doc: str,
+    passage: tuple[int, int],
+    spans: list[tuple[int, int]],
+    question_type: QuestionType = "factual",
+) -> TestItem:
+    start, end = passage
+    return TestItem(
+        question_id=question_id,
+        question="Weshalb qualmt der Kessel gerade am Montagmorgen?",
+        ground_truth_answer="nicht im Kontext"
+        if question_type == "unanswerable"
+        else "Antwort",
+        source_doc=source_doc,
+        source_passage="x" * (end - start),
+        passage_start=start,
+        passage_end=end,
+        question_type=question_type,
+        evidence_spans=[EvidenceSpan(start=begin, end=stop) for begin, stop in spans],
+    )
+
+
+def test_overlapping_evidence_reports_shared_spans() -> None:
+    left = _item("q001", "a.txt", (0, 40), [(10, 20)])
+    right = _item("q002", "a.txt", (0, 40), [(18, 30)])
+    touching = _item("q003", "a.txt", (30, 50), [(30, 40)])
+    other_doc = _item("q004", "b.txt", (0, 40), [(10, 20)])
+    unanswered = _item("q005", "a.txt", (0, 40), [], "unanswerable")
+    assert overlapping_evidence([left, right, touching, other_doc, unanswered]) == [
+        ("q001", "q002")
+    ]
+
+
+def test_supplement_skips_windows_overlapping_existing_items() -> None:
+    sentence = "Alpha beta gamma delta epsilon zeta eta theta. "
+    text = sentence * 8
+    settings = _settings(passage_min_chars=80, passage_max_chars=160, seed=1)
+    documents = [Document(doc_id="note.txt", text=text)]
+    kept_start, kept_end = 100, 200
+    kept = _item("kept", "note.txt", (kept_start, kept_end), [(110, 130)])
+    kept = kept.model_copy(update={"source_passage": text[kept_start:kept_end]})
+    sequence = passage_sequence(documents, settings)
+    assert any(
+        passage.start < kept_end and kept_start < passage.end for passage in sequence
+    )
+    seen: list[tuple[int, int]] = []
+
+    def complete(passage: Passage, question_type: QuestionType) -> DraftQuestion:
+        seen.append((passage.start, passage.end))
+        return _good(passage, question_type)
+
+    filled = supplement_testset(
+        documents, _config(settings), complete, [kept], minimum=2
+    )
+    assert len(filled) == 2
+    assert seen
+    for start, end in seen:
+        assert not (start < kept_end and kept_start < end)
+    assert overlapping_evidence(filled) == []
+
+
+def test_supplement_skips_blocked_passages() -> None:
+    sentence = "Alpha beta gamma delta epsilon zeta eta theta. "
+    text = sentence * 8
+    settings = _settings(passage_min_chars=80, passage_max_chars=160, seed=1)
+    documents = [Document(doc_id="note.txt", text=text)]
+    blocked = passage_sequence(documents, settings)[0]
+    seen: list[tuple[int, int]] = []
+
+    def complete(passage: Passage, question_type: QuestionType) -> DraftQuestion:
+        seen.append((passage.start, passage.end))
+        return _good(passage, question_type)
+
+    filled = supplement_testset(
+        documents,
+        _config(settings),
+        complete,
+        [],
+        minimum=1,
+        blocked=[("note.txt", blocked.start, blocked.end)],
+    )
+    assert len(filled) == 1
+    assert seen
+    for start, end in seen:
+        assert not (start < blocked.end and blocked.start < end)
+
+
+def test_reviewed_testset_has_disjoint_evidence() -> None:
+    items = load_testset(ROOT / "data" / "testset.jsonl")
+    assert overlapping_evidence(items) == []
 
 
 def test_supplement_fills_back_up_to_the_minimum() -> None:
