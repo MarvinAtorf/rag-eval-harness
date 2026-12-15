@@ -9,8 +9,14 @@ def model_is_downloaded(model_name: str) -> bool:
     """Return whether the sentence-transformer files are already on disk."""
     from huggingface_hub import try_to_load_from_cache
 
-    resolved = try_to_load_from_cache(model_name, "modules.json")
-    return isinstance(resolved, str)
+    repo_ids = [model_name]
+    if "/" not in model_name:
+        repo_ids.append(f"sentence-transformers/{model_name}")
+    for repo_id in repo_ids:
+        resolved = try_to_load_from_cache(repo_id, "modules.json")
+        if isinstance(resolved, str):
+            return True
+    return False
 
 
 def resolve_device(requested: str) -> str:
