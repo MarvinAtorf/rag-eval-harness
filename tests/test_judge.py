@@ -53,6 +53,7 @@ def test_refusal_rules_override_the_judge(
     by_id = {row.question_id: row for row in results}
     assert [call["model"] for call in calls] == [config.llm.judge.model] * 3
     assert all(call["temperature"] == 0 for call in calls)
+    assert all(call["thinking"] == "between_tools" for call in calls)
     assert all(call["max_tokens"] == config.judge.max_tokens for call in calls)
     assert all(call["system"] == config.judge.system_prompt for call in calls)
     prompts = [str(call["prompt"]) for call in calls]
@@ -365,6 +366,7 @@ def _install(
         temperature: float,
         max_tokens: int,
         output_type: type[MetricJudgement],
+        thinking: str,
     ) -> tuple[object, int, int]:
         level = 0.5 if levels is None else levels[len(calls)]
         calls.append(
@@ -374,6 +376,7 @@ def _install(
                 "prompt": prompt,
                 "temperature": temperature,
                 "max_tokens": max_tokens,
+                "thinking": thinking,
             }
         )
         return _scores(output_type, level), TOKENS_IN, TOKENS_OUT

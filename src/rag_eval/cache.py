@@ -4,7 +4,7 @@ import hashlib
 import json
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from diskcache import Cache
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -89,6 +89,7 @@ def complete_structured[ModelT: BaseModel](
     output_type: type[ModelT],
     cache_dir: Path,
     repetition: int | None = None,
+    thinking: Literal["disabled", "between_tools"] = "disabled",
 ) -> StructuredCompletion[ModelT]:
     """Return structured model output, caching JSON, tokens, and latency.
 
@@ -108,6 +109,7 @@ def complete_structured[ModelT: BaseModel](
         max_tokens,
         schema,
         repetition,
+        thinking,
     )
     with Cache(str(cache_dir)) as cache:
         cached = cache.get(key)
@@ -123,6 +125,7 @@ def complete_structured[ModelT: BaseModel](
             temperature=temperature,
             max_tokens=max_tokens,
             output_type=output_type,
+            thinking=thinking,
         )
         latency_ms = (time.perf_counter() - started) * 1000
         if not isinstance(parsed, output_type):
@@ -324,12 +327,14 @@ def _call_anthropic[ModelT: BaseModel](
     temperature: float,
     max_tokens: int,
     output_type: type[ModelT],
+    thinking: Literal["disabled", "between_tools"] = "disabled",
 ) -> tuple[ModelT, int, int]:
     """Call Claude and return the parsed output plus token counts.
 
     The Messages API rejects a temperature field, so the configured value is
-    not sent. Callers still pass it, and the cache key includes it. Thinking
-    is disabled so the token budget is spent on the structured answer.
+    not sent. Callers still pass it, and the cache key includes it. ``thinking``
+    is sent as the API requires: some models reject ``disabled`` and accept
+    ``between_tools``, which spends the token budget on the structured answer.
     """
     from anthropic import Anthropic
 
@@ -341,7 +346,7 @@ def _call_anthropic[ModelT: BaseModel](
         system=system,
         messages=[{"role": "user", "content": prompt}],
         output_format=output_type,
-        thinking={"type": "disabled"},
+        thinking={"type": thinking},
     )
     parsed = message.parsed_output
     if not isinstance(parsed, output_type):
@@ -369,6 +374,7 @@ def _llm_cache_key(
     max_tokens: int,
     schema: str,
     repetition: int | None = None,
+    thinking: Literal["disabled", "between_tools"] = "disabled",
 ) -> str:
     payload_body: dict[str, object] = {
         "model": model,
@@ -377,7 +383,7 @@ def _llm_cache_key(
         "temperature": temperature,
         "max_tokens": max_tokens,
         "schema": schema,
-        "thinking": "disabled",
+        "thinking": thinking,
     }
     if repetition is not None:
         payload_body["repetition"] = repetition

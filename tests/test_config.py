@@ -71,6 +71,7 @@ def test_start_grid_has_54_variants_and_one_baseline() -> None:
     assert config.llm.judge.model == "claude-sonnet-5-5"
     assert config.judge.max_tokens == 1024
     assert config.judge.consistency_repeats == 3
+    assert config.judge.thinking == "between_tools"
     assert "{question}" in config.judge.user_prompt
     assert "{ground_truth}" in config.judge.user_prompt
     assert "{context}" in config.judge.user_prompt

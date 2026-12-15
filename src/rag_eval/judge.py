@@ -269,6 +269,7 @@ def _measure(
         output_type=JudgeScores,
         cache_dir=config.paths.cache_dir,
         repetition=repetition,
+        thinking=config.judge.thinking,
     )
     scores = completion.output
     if apply_rules:

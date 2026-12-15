@@ -30,8 +30,9 @@ def test_complete_structured_calls_the_client_once(
         temperature: float,
         max_tokens: int,
         output_type: type[BaseModel],
+        thinking: str,
     ) -> tuple[Toy, int, int]:
-        del model, system, prompt, temperature, max_tokens
+        del model, system, prompt, temperature, max_tokens, thinking
         calls["n"] += 1
         return output_type(answer="ok"), 8, 3
 
@@ -83,8 +84,9 @@ def test_failed_completion_is_not_cached(
         temperature: float,
         max_tokens: int,
         output_type: type[BaseModel],
+        thinking: str,
     ) -> Toy:
-        del model, system, prompt, temperature, max_tokens, output_type
+        del model, system, prompt, temperature, max_tokens, output_type, thinking
         calls["n"] += 1
         message = "model returned no structured output"
         raise ValueError(message)
@@ -119,8 +121,9 @@ def test_legacy_structured_payload_is_a_hit(
         temperature: float,
         max_tokens: int,
         output_type: type[BaseModel],
+        thinking: str,
     ) -> tuple[Toy, int, int]:
-        del model, system, prompt, temperature, max_tokens
+        del model, system, prompt, temperature, max_tokens, thinking
         calls["n"] += 1
         return output_type(answer="ok"), 8, 3
 

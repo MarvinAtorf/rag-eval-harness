@@ -92,6 +92,7 @@ generation:
 judge:
   max_tokens: 1024
   consistency_repeats: 3
+  thinking: between_tools
   system_prompt: |
     Du bewertest eine deutschsprachige RAG-Antwort.
     Für jede Metrik schreibst du zuerst die Begründung und setzt danach genau eine der Stufen 0, 0.5 oder 1.

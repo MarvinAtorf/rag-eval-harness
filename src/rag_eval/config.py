@@ -175,6 +175,7 @@ class JudgeSettings(BaseModel):
 
     max_tokens: int = Field(ge=1)
     consistency_repeats: int = Field(ge=1)
+    thinking: Literal["disabled", "between_tools"]
     system_prompt: str = Field(min_length=1)
     user_prompt: str = Field(min_length=1)
 
