@@ -221,18 +221,18 @@ rag-eval-harness/
 Sidebar: Run-Auswahl + Filter (Chunking, Embedding, Reranker). Daten via `@st.cache_data` laden.
 
 **Home – Overview & Beweis**
-- [ ] **Baseline vs. Beste Variante** als `st.metric`-Kacheln mit Delta (Hit@5, Faithfulness, Latenz, Kosten)
-- [ ] Automatisch generierter Fazit-Satz, z. B. *„Die optimierte Konfiguration steigert Faithfulness von 0,71 auf 0,86 (+21 %) bei +40 ms Latenz.“*
-- [ ] Sortierbare Ranking-Tabelle, Baseline hervorgehoben
+- [x] **Baseline vs. Beste Variante** als `st.metric`-Kacheln mit Delta (Hit@5, Faithfulness, Latenz, Kosten)
+- [x] Automatisch generierter Fazit-Satz, z. B. *„Die optimierte Konfiguration steigert Faithfulness von 0,71 auf 0,86 (+21 %) bei +40 ms Latenz.“*
+- [x] Sortierbare Ranking-Tabelle, Baseline hervorgehoben
 
 **1 – Methodik** („Warum dieser Ansatz?“)
-- [ ] **Das Problem:** RAG-Parameter werden oft aus dem Bauch gewählt; schlechte Wahl erzeugt flüssige, aber falsche Antworten – der Fehler bleibt unsichtbar.
-- [ ] **Warum eigenes Testset:** Öffentliche Benchmarks übertragen sich nicht auf eigene Dokumente.
-- [ ] **Warum Grid statt Einzeltests:** Parameter beeinflussen sich gegenseitig (kleine Chunks brauchen höheres Top-k).
-- [ ] **Warum zwei Stufen:** Retrieval-Metriken sind schnell und kostenlos (alle Varianten), Judge ist teuer (nur Top-N).
-- [ ] **Warum LLM-as-Judge – und seine Grenzen:** skaliert, kann aber verzerrt sein → Validierung gegen manuelle Labels.
-- [ ] Ablaufdiagramm: Testset → Grid → Retrieval-Filter → Judge → Ergebnis
-- [ ] Abschnitt „Limitations“
+- [x] **Das Problem:** RAG-Parameter werden oft aus dem Bauch gewählt; schlechte Wahl erzeugt flüssige, aber falsche Antworten – der Fehler bleibt unsichtbar.
+- [x] **Warum eigenes Testset:** Öffentliche Benchmarks übertragen sich nicht auf eigene Dokumente.
+- [x] **Warum Grid statt Einzeltests:** Parameter beeinflussen sich gegenseitig (kleine Chunks brauchen höheres Top-k).
+- [x] **Warum zwei Stufen:** Retrieval-Metriken sind schnell und kostenlos (alle Varianten), Judge ist teuer (nur Top-N).
+- [x] **Warum LLM-as-Judge – und seine Grenzen:** skaliert, kann aber verzerrt sein → Validierung gegen manuelle Labels.
+- [x] Ablaufdiagramm: Testset → Grid → Retrieval-Filter → Judge → Ergebnis
+- [x] Abschnitt „Limitations“
 
 **2 – Heatmap:** Chunking × Embedding, Farbe = wählbare Metrik, Top-k per Slider
 **3 – Pareto:** x = Latenz/Kosten, y = Qualität, Pareto-Front + Baseline markiert
@@ -240,7 +240,7 @@ Sidebar: Run-Auswahl + Filter (Chunking, Embedding, Reranker). Daten via `@st.ca
 **5 – Chunk-Viewer:** Dokumentabschnitt wählen → Chunk-Grenzen je Strategie nebeneinander (`st.columns`), farbige `<span>`-Blöcke
 **6 – Retrieval-Inspector:** Frage wählen → gefundene Chunks je Variante mit Score, Treffer grün, Judge-Begründung aufklappbar, Filter „schlechteste Antworten“
 
-- [ ] Jede Ansicht hat einen `st.expander("Warum diese Ansicht?")` mit 2–3 Sätzen Kontext (Texte aus `app/content/`)
+- [x] Jede Ansicht hat einen `st.expander("Warum diese Ansicht?")` mit 2–3 Sätzen Kontext (Texte aus `app/content/`)
 
 **DoD:** Alle Seiten funktionieren mit echten Daten, keine Hardcodes, Methodik-Seite und Baseline-Vergleich sind sichtbar.
 
