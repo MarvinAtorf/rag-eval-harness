@@ -193,7 +193,7 @@ def retrieval(
     write_variants(experiment.paths.results_db, experiment.variants)
     write_retrieval_results(experiment.paths.results_db, run_id, results)
     summaries = summarize(results, items, experiment.variants)
-    render_rankings(summaries, console)
+    render_rankings(summaries, Console(width=max(console.width, 168)))
 
 
 @app.command()
@@ -312,7 +312,12 @@ def render_rankings(summaries: list[VariantSummary], console: Console) -> None:
         ("context_chars", "right"),
         ("latency ms", "right"),
     ):
-        table.add_column(heading, justify=justify)
+        table.add_column(
+            heading,
+            justify=justify,
+            min_width=36 if heading == "variant" else None,
+            overflow="fold",
+        )
     baseline_rank = 0
     baseline_id = ""
     for rank, summary in enumerate(ordered, start=1):
@@ -345,7 +350,12 @@ def render_rankings(summaries: list[VariantSummary], console: Console) -> None:
         ("context_chars", "right"),
         ("latency ms", "right"),
     ):
-        grouped.add_column(heading, justify=justify)
+        grouped.add_column(
+            heading,
+            justify=justify,
+            min_width=36 if heading == "variant" else None,
+            overflow="fold",
+        )
     k5_rank = 0
     k5_count = 0
     first_group = True
