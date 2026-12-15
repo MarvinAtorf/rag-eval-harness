@@ -107,10 +107,62 @@ def test_generation_results_round_trip(tmp_path: Path) -> None:
         names = {row[1] for row in columns}
     assert "refused" in names
     assert "billed_usd" in names
-    assert "faithfulness" not in names
-    assert "answer_relevance" not in names
-    assert "context_recall" not in names
-    assert "judge_reasoning" not in names
+    assert stored[0].faithfulness is None
+    assert stored[0].answer_correctness is None
+    assert stored[0].judge_reasoning is None
+    for name in (
+        "faithfulness",
+        "answer_relevance",
+        "context_recall",
+        "answer_correctness",
+        "judge_reasoning",
+        "judge_cost_usd",
+        "judge_billed_usd",
+        "judge_cached",
+    ):
+        assert name in names
+
+
+def test_judge_columns_are_added_to_an_existing_table(tmp_path: Path) -> None:
+    db_path = tmp_path / "results.db"
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE generation_results (
+                run_id TEXT NOT NULL,
+                variant_id TEXT NOT NULL,
+                question_id TEXT NOT NULL,
+                answer TEXT NOT NULL,
+                refused INTEGER NOT NULL,
+                tokens_in INTEGER NOT NULL,
+                tokens_out INTEGER NOT NULL,
+                cost_usd REAL NOT NULL,
+                billed_usd REAL NOT NULL,
+                latency_ms REAL NOT NULL,
+                cached INTEGER NOT NULL,
+                PRIMARY KEY (run_id, variant_id, question_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO generation_results (
+                run_id, variant_id, question_id, answer, refused,
+                tokens_in, tokens_out, cost_usd, billed_usd, latency_ms, cached
+            )
+            VALUES ('run', 'variant', 'q001', 'alt', 0, 1, 2, 0.1, 0.1, 3, 0)
+            """
+        )
+    stored = read_generation_results(db_path, "run", "variant")
+    assert stored[0].answer == "alt"
+    assert stored[0].faithfulness is None
+    with sqlite3.connect(db_path) as connection:
+        names = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(generation_results)")
+        }
+    assert "answer_correctness" in names
+    assert "judge_reasoning" in names
 
 
 def test_latest_run_id_uses_newest_timestamp(tmp_path: Path) -> None:

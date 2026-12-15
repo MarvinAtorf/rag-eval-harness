@@ -197,14 +197,10 @@ rag-eval-harness/
 
 #### M5 – LLM-as-Judge
 **Branch:** `feat/m5-llm-judge`
-- [ ] 3 Metriken mit eigenem Prompt und Output `{score: 0–1, reasoning: str}`:
-  - **Faithfulness** – ist jede Aussage durch den Kontext gedeckt?
-  - **Answer Relevance** – beantwortet die Antwort die Frage?
-  - **Context Recall** – enthält der Kontext die Infos der Ground-Truth?
-- [ ] `unanswerable`: Score 1 bei korrekter Ablehnung
-- [ ] Temperatur 0, anderes Modell als der Generator
-
-**DoD:** Für 10 manuell geprüfte Beispiele liefert der Judge plausible Scores.
+- [x] Ein Sonnet-Call pro Antwort. `JudgeScores` mit Faithfulness, Answer Relevance, Context Recall und Answer Correctness. Begründung vor dem Score, Stufen 0, 0.5 oder 1.
+- [x] Ablehnungsregeln im Code: korrekte Ablehnung einer unbeantwortbaren Frage setzt alle Metriken auf 1. Sonst überschreibt der Code nur die Metriken, die die Regel festlegt.
+- [x] Cache mit True-vs-billed-Kosten. `rag-eval judge --consistency 10` misst die maximale Score-Spanne über 3 Wiederholungen.
+- [x] **DoD:** Für 10 manuell geprüfte Beispiele liefert der Judge plausible Scores.
 
 #### M6 – Runner & Storage
 **Branch:** `feat/m6-experiment-runner`

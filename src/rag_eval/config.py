@@ -168,6 +168,40 @@ class GenerationSettings(BaseModel):
         return self
 
 
+class JudgeSettings(BaseModel):
+    """Prompt templates and the token budget for the LLM judge."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_tokens: int = Field(ge=1)
+    consistency_repeats: int = Field(ge=1)
+    thinking: Literal["disabled", "between_tools"]
+    system_prompt: str = Field(min_length=1)
+    user_prompt: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def placeholders_present(self) -> Self:
+        """Reject a prompt that cannot name the four metrics or fill the case."""
+        required = ("{question}", "{ground_truth}", "{context}", "{answer}")
+        missing = [
+            f"user_prompt must contain {placeholder}"
+            for placeholder in required
+            if placeholder not in self.user_prompt
+        ]
+        for name in (
+            "faithfulness",
+            "answer_relevance",
+            "context_recall",
+            "answer_correctness",
+            "0.5",
+        ):
+            if name not in self.system_prompt:
+                missing.append(f"system_prompt must contain {name}")
+        if missing:
+            raise ValueError("; ".join(missing))
+        return self
+
+
 class ModelPrice(BaseModel):
     """USD price per million tokens for one model."""
 
@@ -273,6 +307,7 @@ class ExperimentConfig(BaseModel):
     retrieval: RetrievalSettings
     llm: LLMConfig
     generation: GenerationSettings
+    judge: JudgeSettings
     testset: TestsetSettings
     device: str = Field(min_length=1)
     paths: PathsConfig

@@ -68,6 +68,25 @@ def test_start_grid_has_54_variants_and_one_baseline() -> None:
     assert config.pricing["claude-haiku-5-5"].output_per_mtok == 0.50
     assert config.pricing["claude-sonnet-5-5"].input_per_mtok == 2.00
     assert config.pricing["claude-sonnet-5-5"].output_per_mtok == 10.00
+    assert config.llm.judge.model == "claude-sonnet-5-5"
+    assert config.judge.max_tokens == 1024
+    assert config.judge.consistency_repeats == 3
+    assert config.judge.thinking == "between_tools"
+    assert "{question}" in config.judge.user_prompt
+    assert "{ground_truth}" in config.judge.user_prompt
+    assert "{context}" in config.judge.user_prompt
+    assert "{answer}" in config.judge.user_prompt
+    for name in (
+        "faithfulness",
+        "answer_relevance",
+        "context_recall",
+        "answer_correctness",
+    ):
+        assert config.judge.system_prompt.count(f"{name} 1:") == 1
+        assert config.judge.system_prompt.count(f"{name} 0.5:") == 1
+        assert config.judge.system_prompt.count(f"{name} 0:") == 1
+    assert "unabhängig von der sachlichen Richtigkeit" in config.judge.system_prompt
+    assert config.judge.system_prompt.count("Beispiel:") == 3
 
 
 def test_testset_ratios_must_sum_to_one() -> None:

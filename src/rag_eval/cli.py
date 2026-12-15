@@ -23,6 +23,7 @@ from rag_eval.embeddings import model_is_downloaded, resolve_device
 from rag_eval.generation import GenerationResult, generate_answers
 from rag_eval.index import build_collections, ensure_chunks, query_collection
 from rag_eval.ingest import load_documents
+from rag_eval.judge import JudgeResult, ScoreSpread, judge_answers, judge_consistency
 from rag_eval.metrics import (
     ScoredChunk,
     VariantSummary,
@@ -255,6 +256,78 @@ def generate(
 
 
 @app.command()
+def judge(
+    variant: str = typer.Option(..., "--variant", help="Variant id."),
+    run: str | None = typer.Option(
+        None,
+        "--run",
+        help="Run id. Defaults to the latest run.",
+    ),
+    consistency: int | None = typer.Option(
+        None,
+        "--consistency",
+        min=1,
+        help="Judge the first N answers repeatedly and report the max score spread.",
+    ),
+    config: Path = typer.Option(Path("configs/experiment.yaml"), "--config"),
+) -> None:
+    """Score stored answers for one variant."""
+    experiment = load_config(config)
+    known = {item.variant_id for item in experiment.variants}
+    if variant not in known:
+        typer.echo(f"Unknown variant {variant}")
+        raise typer.Exit(code=1)
+    if not experiment.paths.testset.exists():
+        typer.echo(f"No testset at {experiment.paths.testset}")
+        raise typer.Exit(code=1)
+    try:
+        run_id = run if run is not None else latest_run_id(experiment.paths.results_db)
+    except ValueError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1) from exc
+    items = load_testset(experiment.paths.testset)
+    repeats = experiment.judge.consistency_repeats if consistency is not None else 1
+    sample = consistency if consistency is not None else len(items)
+    with Progress(
+        TextColumn("{task.description}"),
+        BarColumn(),
+        TextColumn("{task.completed}/{task.total}"),
+        TimeElapsedColumn(),
+        console=console,
+    ) as progress:
+        task_id = progress.add_task(variant, total=max(sample * repeats, 1))
+
+        def on_progress(done: int, total: int) -> None:
+            progress.update(task_id, completed=done, total=max(total, 1))
+
+        try:
+            if consistency is None:
+                results = judge_answers(
+                    experiment,
+                    items,
+                    variant_id=variant,
+                    run_id=run_id,
+                    on_progress=on_progress,
+                )
+            else:
+                spread = judge_consistency(
+                    experiment,
+                    items,
+                    variant_id=variant,
+                    run_id=run_id,
+                    sample_size=consistency,
+                    on_progress=on_progress,
+                )
+        except ValueError as exc:
+            typer.echo(str(exc))
+            raise typer.Exit(code=1) from exc
+    if consistency is None:
+        _print_judge(results)
+    else:
+        _print_consistency(spread)
+
+
+@app.command()
 def run(top_n: int | None = None) -> None:
     """Run retrieval, then generation and judge for the top variants plus baseline."""
     del top_n
@@ -347,6 +420,45 @@ def _print_generation(results: list[GenerationResult], items: list[TestItem]) ->
                 title=f"{row.question_id}{marker}",
             )
         )
+
+
+def _print_judge(results: list[JudgeResult]) -> None:
+    table = Table(title="Judge")
+    table.add_column("metric")
+    table.add_column("value", justify="right")
+    count = len(results)
+    for name in (
+        "faithfulness",
+        "answer_relevance",
+        "context_recall",
+        "answer_correctness",
+    ):
+        total = sum(getattr(row, name) for row in results)
+        mean = total / count if count else 0.0
+        table.add_row(name, f"{mean:.3f}")
+    billed = sum(row.judge_billed_usd for row in results)
+    true_cost = sum(row.judge_cost_usd for row in results)
+    table.add_row("billed this run", f"${billed:.6f}")
+    table.add_row("true cost", f"${true_cost:.6f}")
+    console.print(table)
+
+
+def _print_consistency(spread: ScoreSpread) -> None:
+    table = Table(title="Judge consistency")
+    table.add_column("metric")
+    table.add_column("value", justify="right")
+    table.add_row("answers", str(spread.judged))
+    table.add_row("repeats", str(spread.repeats))
+    for name in (
+        "faithfulness",
+        "answer_relevance",
+        "context_recall",
+        "answer_correctness",
+    ):
+        table.add_row(name, f"{getattr(spread, name):.3f}")
+    table.add_row("billed this run", f"${spread.billed_usd:.6f}")
+    table.add_row("true cost", f"${spread.cost_usd:.6f}")
+    console.print(table)
 
 
 def _print_testset(items: list[TestItem], settings: TestsetSettings) -> None:
