@@ -173,13 +173,13 @@ rag-eval-harness/
 
 #### M3 – Indizes, Retrieval & Baseline
 **Branch:** `feat/m3-retrieval-metrics`
-- [ ] 9 Chroma-Collections bauen, Embeddings gecacht
-- [ ] Retrieval mit `k_max`, Slice auf 3/5/10
-- [ ] Reranker-Pfad: `k=20` → Cross-Encoder → Top-k
-- [ ] **Hit-Definition:** Ein abgerufener Chunk ist ein Treffer, wenn er mindestens `hit_overlap_threshold` eines Evidence-Spans abdeckt. Bei `multi_hop` zusätzlich Evidence-Recall (Anteil der Spans, die das Top-k abdeckt).
-- [ ] Metriken: `Hit@k`, `MRR`, Latenz. Items vom Typ `unanswerable` gehen nicht in Hit@k und MRR ein.
-- [ ] Baseline-Variante wird immer mitgeführt und markiert
-- [ ] Tests für `hit@k` und `MRR` mit Mini-Beispielen
+- [x] 9 Chroma-Collections bauen, Embeddings gecacht
+- [x] Retrieval mit `k_max`, Slice auf 3/5/10
+- [x] Reranker-Pfad: `k=20` → Cross-Encoder → Top-k
+- [x] **Hit-Definition:** Ein abgerufener Chunk ist ein Treffer, wenn er mindestens `hit_overlap_threshold` eines Evidence-Spans abdeckt. Bei `multi_hop` zusätzlich Evidence-Recall (Anteil der Spans, die das Top-k abdeckt).
+- [x] Metriken: `Hit@k`, `MRR`, Latenz. Items vom Typ `unanswerable` gehen nicht in Hit@k und MRR ein.
+- [x] Baseline-Variante wird immer mitgeführt und markiert
+- [x] Tests für `hit@k` und `MRR` mit Mini-Beispielen
 
 **DoD:** `rag-eval retrieval` läuft für alle 54 Varianten, Ranking-Tabelle inkl. Baseline-Position wird ausgegeben.
 
