@@ -20,6 +20,7 @@ from rag_eval.config import (
     load_config,
 )
 from rag_eval.embeddings import model_is_downloaded, resolve_device
+from rag_eval.generation import GenerationResult, generate_answers
 from rag_eval.index import build_collections, ensure_chunks, query_collection
 from rag_eval.ingest import load_documents
 from rag_eval.metrics import (
@@ -31,6 +32,7 @@ from rag_eval.metrics import (
 )
 from rag_eval.retrieval import RERANKERS, collect_results
 from rag_eval.storage import (
+    latest_run_id,
     start_run,
     write_chunks,
     write_retrieval_results,
@@ -197,6 +199,62 @@ def retrieval(
 
 
 @app.command()
+def generate(
+    variant: str | None = typer.Option(
+        None,
+        "--variant",
+        help="Variant id. Defaults to the baseline.",
+    ),
+    run: str | None = typer.Option(
+        None,
+        "--run",
+        help="Run id. Defaults to the latest run.",
+    ),
+    config: Path = typer.Option(Path("configs/experiment.yaml"), "--config"),
+) -> None:
+    """Generate answers for one variant from a stored retrieval run."""
+    experiment = load_config(config)
+    variant_id = variant if variant is not None else _baseline_variant_id(experiment)
+    known = {item.variant_id for item in experiment.variants}
+    if variant_id not in known:
+        typer.echo(f"Unknown variant {variant_id}")
+        raise typer.Exit(code=1)
+    if not experiment.paths.testset.exists():
+        typer.echo(f"No testset at {experiment.paths.testset}")
+        raise typer.Exit(code=1)
+    try:
+        run_id = run if run is not None else latest_run_id(experiment.paths.results_db)
+    except ValueError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1) from exc
+    items = load_testset(experiment.paths.testset)
+    with Progress(
+        TextColumn("{task.description}"),
+        BarColumn(),
+        TextColumn("{task.completed}/{task.total}"),
+        TimeElapsedColumn(),
+        console=console,
+    ) as progress:
+        task_id = progress.add_task(variant_id, total=max(len(items), 1))
+
+        def on_progress(done: int, total: int) -> None:
+            progress.update(task_id, completed=done, total=max(total, 1))
+
+        try:
+            results = generate_answers(
+                experiment,
+                items,
+                variant_id=variant_id,
+                run_id=run_id,
+                on_progress=on_progress,
+            )
+        except ValueError as exc:
+            typer.echo(str(exc))
+            raise typer.Exit(code=1) from exc
+    _print_generation(results, items)
+
+
+@app.command()
 def run(top_n: int | None = None) -> None:
     """Run retrieval, then generation and judge for the top variants plus baseline."""
     del top_n
@@ -252,6 +310,43 @@ def testset(
         raise typer.Exit(code=1) from exc
     write_testset(destination, items)
     _print_testset(load_testset(destination), experiment.testset)
+
+
+def _baseline_variant_id(experiment: ExperimentConfig) -> str:
+    """Return the single baseline variant id from the grid."""
+    for variant in experiment.variants:
+        if variant.is_baseline:
+            return variant.variant_id
+    message = "config has no baseline variant"
+    raise ValueError(message)
+
+
+def _print_generation(results: list[GenerationResult], items: list[TestItem]) -> None:
+    refused = sum(1 for row in results if row.refused)
+    billed = sum(row.billed_usd for row in results)
+    true_cost = sum(row.cost_usd for row in results)
+    mean_latency = (
+        sum(row.latency_ms for row in results) / len(results) if results else 0.0
+    )
+    table = Table(title="Generation")
+    table.add_column("metric")
+    table.add_column("value", justify="right")
+    table.add_row("answered", str(len(results) - refused))
+    table.add_row("refused", str(refused))
+    table.add_row("billed this run", f"${billed:.6f}")
+    table.add_row("true cost", f"${true_cost:.6f}")
+    table.add_row("mean latency ms", f"{mean_latency:.1f}")
+    console.print(table)
+    by_id = {item.question_id: item for item in items}
+    for row in results[:3]:
+        item = by_id[row.question_id]
+        marker = " refused" if row.refused else ""
+        console.print(
+            Panel(
+                f"Q: {item.question}\n\nA: {row.answer}",
+                title=f"{row.question_id}{marker}",
+            )
+        )
 
 
 def _print_testset(items: list[TestItem], settings: TestsetSettings) -> None:
