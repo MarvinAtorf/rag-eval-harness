@@ -87,6 +87,20 @@ def test_start_grid_has_54_variants_and_one_baseline() -> None:
         assert config.judge.system_prompt.count(f"{name} 0:") == 1
     assert "unabhängig von der sachlichen Richtigkeit" in config.judge.system_prompt
     assert config.judge.system_prompt.count("Beispiel:") == 3
+    assert config.runner.n_per_k == 4
+    assert config.runner.max_concurrency == 5
+    assert config.runner.max_retries == 5
+    assert config.runner.retry_base_seconds == 1
+    assert config.runner.extra_variants == ["fixed_512__e5-small__k5__off"]
+
+
+def test_extra_variant_must_belong_to_the_grid() -> None:
+    raw = yaml.safe_load(
+        (ROOT / "configs" / "experiment.yaml").read_text(encoding="utf-8")
+    )
+    raw["runner"]["extra_variants"] = ["missing__variant__k5__off"]
+    with pytest.raises(ValidationError, match="extra_variants not in the grid"):
+        ExperimentConfig.model_validate(raw)
 
 
 def test_testset_ratios_must_sum_to_one() -> None:
