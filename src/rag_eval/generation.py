@@ -47,6 +47,7 @@ class GenerationResult(BaseModel):
     judge_billed_usd: float | None = Field(default=None, ge=0)
     judge_latency_ms: float | None = Field(default=None, ge=0)
     judge_cached: bool | None = None
+    judge_config_hash: str | None = None
 
 
 def generate_answers(
@@ -64,7 +65,7 @@ def generate_answers(
     latency of the original API call.
     """
     _require_generator(config)
-    price = _require_price(config.pricing, config.llm.generator.model)
+    _require_price(config.pricing, config.llm.generator.model)
     if not items:
         return []
     by_question = retrieval_by_question(config, run_id, variant_id)
@@ -77,12 +78,31 @@ def generate_answers(
     results: list[GenerationResult] = []
     total = len(items)
     for index, item in enumerate(items, start=1):
-        result = _answer_one(config, item, by_question[item.question_id], price, run_id)
-        write_generation_results(config.paths.results_db, [result])
+        result = generate_one(
+            config,
+            item,
+            by_question[item.question_id],
+            run_id=run_id,
+        )
         results.append(result)
         if on_progress is not None:
             on_progress(index, total)
     return results
+
+
+def generate_one(
+    config: ExperimentConfig,
+    item: TestItem,
+    row: dict[str, object],
+    *,
+    run_id: str,
+) -> GenerationResult:
+    """Answer one question and store the row before returning."""
+    _require_generator(config)
+    price = _require_price(config.pricing, config.llm.generator.model)
+    result = _answer_one(config, item, row, price, run_id)
+    write_generation_results(config.paths.results_db, [result])
+    return result
 
 
 def _answer_one(
@@ -94,13 +114,7 @@ def _answer_one(
 ) -> GenerationResult:
     chunk_ids = chunk_ids_from_retrieval(row, item.question_id)
     chunks = read_chunks_by_ids(config.paths.results_db, chunk_ids)
-    system = config.generation.system_prompt.format(
-        refusal_answer=config.testset.refusal_answer
-    )
-    prompt = config.generation.user_prompt.format(
-        question=item.question,
-        context=render_context(chunks, config.generation.context_block),
-    )
+    system, prompt = generation_prompt(config, item, chunks)
     completion = complete_text(
         model=config.llm.generator.model,
         system=system,
@@ -116,7 +130,7 @@ def _answer_one(
         variant_id=str(row["variant_id"]),
         question_id=item.question_id,
         answer=answer,
-        refused=_is_refusal(answer, config.testset.refusal_answer),
+        refused=is_refusal(answer, config.testset.refusal_answer),
         tokens_in=completion.tokens_in,
         tokens_out=completion.tokens_out,
         cost_usd=cost_usd,
@@ -143,6 +157,22 @@ def chunk_ids_from_retrieval(row: dict[str, object], question_id: str) -> list[s
     return chunk_ids
 
 
+def generation_prompt(
+    config: ExperimentConfig,
+    item: TestItem,
+    chunks: list[Chunk],
+) -> tuple[str, str]:
+    """Return the system text and user prompt for one answer."""
+    system = config.generation.system_prompt.format(
+        refusal_answer=config.testset.refusal_answer
+    )
+    prompt = config.generation.user_prompt.format(
+        question=item.question,
+        context=render_context(chunks, config.generation.context_block),
+    )
+    return system, prompt
+
+
 def render_context(chunks: list[Chunk], template: str) -> str:
     """Render numbered context blocks in the given order."""
     blocks = [
@@ -152,7 +182,7 @@ def render_context(chunks: list[Chunk], template: str) -> str:
     return "\n\n".join(blocks)
 
 
-def _is_refusal(answer: str, refusal_answer: str) -> bool:
+def is_refusal(answer: str, refusal_answer: str) -> bool:
     """Match a refusal after casefold, strip, and trailing punctuation or quotes."""
     return _normalize_refusal(answer) == _normalize_refusal(refusal_answer)
 

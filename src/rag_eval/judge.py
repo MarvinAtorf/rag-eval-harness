@@ -1,5 +1,6 @@
 """Score answers with an LLM judge."""
 
+import hashlib
 import json
 from collections.abc import Callable
 from typing import Literal
@@ -7,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from rag_eval.cache import complete_structured
+from rag_eval.chunking import Chunk
 from rag_eval.config import ExperimentConfig, ModelPrice
 from rag_eval.generation import (
     GenerationResult,
@@ -122,21 +124,16 @@ def judge_answers(
     completion was cached. A correct refusal of an unanswerable question is
     scored in code and does not call the judge.
     """
-    rows, by_item, by_retrieval, price = _prepare(config, items, variant_id, run_id)
+    rows, by_item, by_retrieval, _price = _prepare(config, items, variant_id, run_id)
     results: list[JudgeResult] = []
     total = len(rows)
     for index, row in enumerate(rows, start=1):
-        measured = _measure(
+        result = judge_one(
             config,
             by_item[row.question_id],
             row,
             by_retrieval[row.question_id],
-            price,
-            repetition=None,
-            apply_rules=True,
         )
-        result = _result(row, measured)
-        write_judge_results(config.paths.results_db, [result])
         results.append(result)
         if on_progress is not None:
             on_progress(index, total)
@@ -201,6 +198,65 @@ def judge_consistency(
     )
 
 
+def judge_config_hash(config: ExperimentConfig) -> str:
+    """Hash the settings that change a stored judgement."""
+    payload = {
+        "model": config.llm.judge.model,
+        "temperature": config.llm.temperature,
+        "max_tokens": config.judge.max_tokens,
+        "thinking": config.judge.thinking,
+        "system_prompt": config.judge.system_prompt,
+        "user_prompt": config.judge.user_prompt,
+        "context_block": config.generation.context_block,
+        "refusal_answer": config.testset.refusal_answer,
+    }
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def judge_prompt(
+    config: ExperimentConfig,
+    item: TestItem,
+    answer: str,
+    chunks: list[Chunk],
+) -> tuple[str, str]:
+    """Return the system text and user prompt for one judgement."""
+    prompt = config.judge.user_prompt.format(
+        question=item.question,
+        ground_truth=item.ground_truth_answer,
+        context=render_context(chunks, config.generation.context_block),
+        answer=answer,
+    )
+    return config.judge.system_prompt, prompt
+
+
+def judge_one(
+    config: ExperimentConfig,
+    item: TestItem,
+    generation: GenerationResult,
+    retrieval_row: dict[str, object],
+) -> JudgeResult:
+    """Score one stored answer and write the scores with the current config hash."""
+    _require_judge(config)
+    price = _require_price(config.pricing, config.llm.judge.model)
+    measured = _measure(
+        config,
+        item,
+        generation,
+        retrieval_row,
+        price,
+        repetition=None,
+        apply_rules=True,
+    )
+    result = _result(generation, measured)
+    write_judge_results(
+        config.paths.results_db,
+        [result],
+        judge_config_hash=judge_config_hash(config),
+    )
+    return result
+
+
 def _prepare(
     config: ExperimentConfig,
     items: list[TestItem],
@@ -254,15 +310,10 @@ def _measure(
         )
     chunk_ids = chunk_ids_from_retrieval(retrieval_row, item.question_id)
     chunks = read_chunks_by_ids(config.paths.results_db, chunk_ids)
-    prompt = config.judge.user_prompt.format(
-        question=item.question,
-        ground_truth=item.ground_truth_answer,
-        context=render_context(chunks, config.generation.context_block),
-        answer=generation.answer,
-    )
+    system, prompt = judge_prompt(config, item, generation.answer, chunks)
     completion = complete_structured(
         model=config.llm.judge.model,
-        system=config.judge.system_prompt,
+        system=system,
         prompt=prompt,
         temperature=config.llm.temperature,
         max_tokens=config.judge.max_tokens,

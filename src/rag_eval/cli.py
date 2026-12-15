@@ -12,33 +12,14 @@ from rich.table import Table
 
 from rag_eval.cache import embed_texts
 from rag_eval.chunking import EmbedFn, chunk_document
-from rag_eval.config import (
-    EmbeddingSpec,
-    ExperimentConfig,
-    TestsetSettings,
-    experiment_hash,
-    load_config,
-)
-from rag_eval.embeddings import model_is_downloaded, resolve_device
+from rag_eval.config import ExperimentConfig, TestsetSettings, load_config
+from rag_eval.embeddings import resolve_device
 from rag_eval.generation import GenerationResult, generate_answers
-from rag_eval.index import build_collections, ensure_chunks, query_collection
 from rag_eval.ingest import load_documents
 from rag_eval.judge import JudgeResult, ScoreSpread, judge_answers, judge_consistency
-from rag_eval.metrics import (
-    ScoredChunk,
-    VariantSummary,
-    order_within_k,
-    overall_order,
-    summarize,
-)
-from rag_eval.retrieval import RERANKERS, collect_results
-from rag_eval.storage import (
-    latest_run_id,
-    start_run,
-    write_chunks,
-    write_retrieval_results,
-    write_variants,
-)
+from rag_eval.metrics import VariantSummary, order_within_k, overall_order
+from rag_eval.runner import RunAborted, execute_run, run_retrieval
+from rag_eval.storage import latest_run_id, write_chunks
 from rag_eval.testset import (
     DraftQuestion,
     Passage,
@@ -104,98 +85,11 @@ def retrieval(
 ) -> None:
     """Run retrieval metrics for every grid variant."""
     experiment = load_config(config)
-    device = resolve_device(experiment.device)
-    console.print(f"Embedding device: {device}")
-    for spec in experiment.embeddings:
-        if spec.model == "BAAI/bge-m3" and not model_is_downloaded(spec.model):
-            console.print(
-                "BAAI/bge-m3 is not cached yet and downloads about 2.2 GB on first run."
-            )
-    documents = load_documents(
-        experiment.paths.raw_dir,
-        experiment.ingest.drop_sections,
-        experiment.ingest.toc_pattern,
-    )
-    if not documents:
-        typer.echo(f"No documents in {experiment.paths.raw_dir}")
-        raise typer.Exit(code=1)
-    if not experiment.paths.testset.exists():
-        typer.echo(f"No testset at {experiment.paths.testset}")
-        raise typer.Exit(code=1)
-    items = load_testset(experiment.paths.testset)
-    embed = _embedder(experiment)
-    chunks = ensure_chunks(experiment, documents, embed)
-
-    def embed_passages(spec: EmbeddingSpec, texts: list[str]) -> list[list[float]]:
-        return embed_texts(
-            spec.model,
-            texts,
-            experiment.paths.cache_dir,
-            normalize=spec.normalize,
-            batch_size=spec.batch_size,
-            device=device,
-        )
-
-    with Progress(
-        TextColumn("{task.description}"),
-        BarColumn(),
-        TextColumn("{task.completed}/{task.total}"),
-        TimeElapsedColumn(),
-        console=console,
-    ) as progress:
-        tasks: dict[str, int] = {}
-
-        def on_progress(name: str, done: int, total: int) -> None:
-            task_id = tasks.get(name)
-            if task_id is None:
-                task_id = progress.add_task(name, total=max(total, 1))
-                tasks[name] = task_id
-            progress.update(task_id, completed=done, total=max(total, 1))
-
-        client = build_collections(
-            chunks,
-            experiment.chunking,
-            experiment.embeddings,
-            chroma_dir=experiment.paths.chroma_dir,
-            embed=embed_passages,
-            on_progress=on_progress,
-        )
-
-    def embed_query(spec: EmbeddingSpec, text: str) -> list[float]:
-        return embed_passages(spec, [text])[0]
-
-    def search(name: str, vector: list[float], k: int) -> list[ScoredChunk]:
-        getter = client.get_collection
-        return query_collection(getter(name), vector, k)
-
-    def rerank(query: str, passages: list[str]) -> list[float]:
-        return RERANKERS["cross-encoder"](
-            experiment.reranker.model,
-            query,
-            passages,
-            device=device,
-        )
-
-    results = collect_results(
-        items,
-        experiment.variants,
-        experiment.embeddings,
-        [spec.id for spec in experiment.chunking],
-        embed_query=embed_query,
-        search=search,
-        rerank=rerank,
-        k_max=experiment.retrieval.k_max,
-        k_max_with_reranker=experiment.retrieval.k_max_with_reranker,
-        threshold=experiment.retrieval.hit_overlap_threshold,
-    )
-    run_id = start_run(
-        experiment.paths.results_db,
-        experiment_hash(experiment),
-        "retrieval",
-    )
-    write_variants(experiment.paths.results_db, experiment.variants)
-    write_retrieval_results(experiment.paths.results_db, run_id, results)
-    summaries = summarize(results, items, experiment.variants)
+    try:
+        _run_id, summaries = run_retrieval(experiment, console)
+    except ValueError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1) from exc
     render_rankings(summaries, Console(width=max(console.width, 168)))
 
 
@@ -328,10 +222,36 @@ def judge(
 
 
 @app.command()
-def run(top_n: int | None = None) -> None:
-    """Run retrieval, then generation and judge for the top variants plus baseline."""
-    del top_n
-    typer.echo("Not implemented.")
+def run(
+    n_per_k: int | None = typer.Option(
+        None,
+        "--n-per-k",
+        min=1,
+        help="Best variants to keep in each top-k bucket. Defaults to runner.n_per_k.",
+    ),
+    yes: bool = typer.Option(
+        False,
+        "--yes",
+        help="Start generation and judging without a confirmation prompt.",
+    ),
+    config: Path = typer.Option(Path("configs/experiment.yaml"), "--config"),
+) -> None:
+    """Generate and judge the per-k shortlist, the baseline, and extra variants."""
+    experiment = load_config(config)
+    try:
+        execute_run(
+            experiment,
+            config,
+            n_per_k=n_per_k,
+            assume_yes=yes,
+            console=console,
+        )
+    except RunAborted:
+        console.print("Stopped before generation.")
+        raise typer.Exit(code=1) from None
+    except ValueError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1) from exc
 
 
 @app.command()
