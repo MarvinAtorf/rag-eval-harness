@@ -4,6 +4,7 @@ import hashlib
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 from diskcache import Cache
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -55,6 +56,29 @@ def embed_texts(
     return [found[index] for index in range(len(texts))]
 
 
+class StructuredCompletion[ModelT: BaseModel](BaseModel):
+    """One structured completion, from the API or from the cache."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    output: ModelT
+    tokens_in: int = Field(ge=0)
+    tokens_out: int = Field(ge=0)
+    latency_ms: float = Field(ge=0)
+    cached: bool
+
+
+class _CachedStructured(BaseModel):
+    """Payload stored for a structured completion."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    output: dict[str, Any]
+    tokens_in: int = Field(ge=0)
+    tokens_out: int = Field(ge=0)
+    latency_ms: float = Field(ge=0)
+
+
 def complete_structured[ModelT: BaseModel](
     *,
     model: str,
@@ -64,19 +88,35 @@ def complete_structured[ModelT: BaseModel](
     max_tokens: int,
     output_type: type[ModelT],
     cache_dir: Path,
-) -> ModelT:
-    """Return structured model output, caching the JSON for this prompt."""
+    repetition: int | None = None,
+) -> StructuredCompletion[ModelT]:
+    """Return structured model output, caching JSON, tokens, and latency.
+
+    A hit returns the stored token counts and the original latency. ``cached``
+    is true, and the client is not called. ``repetition`` joins the cache key
+    when it is set, so repeated samples of one prompt stay distinct. A legacy
+    entry that stores only the model JSON is still a hit, with zero tokens and
+    zero latency.
+    """
     cache_dir.mkdir(parents=True, exist_ok=True)
     schema = json.dumps(output_type.model_json_schema(), sort_keys=True)
-    key = _llm_cache_key(model, system, prompt, temperature, max_tokens, schema)
+    key = _llm_cache_key(
+        model,
+        system,
+        prompt,
+        temperature,
+        max_tokens,
+        schema,
+        repetition,
+    )
     with Cache(str(cache_dir)) as cache:
         cached = cache.get(key)
         if isinstance(cached, str):
-            try:
-                return output_type.model_validate_json(cached)
-            except ValidationError:
-                pass
-        parsed = _call_anthropic(
+            hit = _structured_hit(cached, output_type)
+            if hit is not None:
+                return hit
+        started = time.perf_counter()
+        parsed, tokens_in, tokens_out = _call_anthropic(
             model=model,
             system=system,
             prompt=prompt,
@@ -84,11 +124,58 @@ def complete_structured[ModelT: BaseModel](
             max_tokens=max_tokens,
             output_type=output_type,
         )
+        latency_ms = (time.perf_counter() - started) * 1000
         if not isinstance(parsed, output_type):
             message = "structured output had the wrong type"
             raise TypeError(message)
-        cache.set(key, parsed.model_dump_json())
-        return parsed
+        payload = _CachedStructured(
+            output=parsed.model_dump(mode="json"),
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            latency_ms=latency_ms,
+        )
+        cache.set(key, payload.model_dump_json())
+        return StructuredCompletion(
+            output=parsed,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            latency_ms=latency_ms,
+            cached=False,
+        )
+
+
+def _structured_hit[ModelT: BaseModel](
+    cached: str,
+    output_type: type[ModelT],
+) -> StructuredCompletion[ModelT] | None:
+    """Read a stored completion, including a legacy model-only payload."""
+    try:
+        envelope = _CachedStructured.model_validate_json(cached)
+    except ValidationError:
+        envelope = None
+    if envelope is not None:
+        try:
+            output = output_type.model_validate(envelope.output)
+        except ValidationError:
+            return None
+        return StructuredCompletion(
+            output=output,
+            tokens_in=envelope.tokens_in,
+            tokens_out=envelope.tokens_out,
+            latency_ms=envelope.latency_ms,
+            cached=True,
+        )
+    try:
+        output = output_type.model_validate_json(cached)
+    except ValidationError:
+        return None
+    return StructuredCompletion(
+        output=output,
+        tokens_in=0,
+        tokens_out=0,
+        latency_ms=0.0,
+        cached=True,
+    )
 
 
 class TextCompletion(BaseModel):
@@ -237,8 +324,8 @@ def _call_anthropic[ModelT: BaseModel](
     temperature: float,
     max_tokens: int,
     output_type: type[ModelT],
-) -> ModelT:
-    """Call Claude and parse the response into ``output_type``.
+) -> tuple[ModelT, int, int]:
+    """Call Claude and return the parsed output plus token counts.
 
     The Messages API rejects a temperature field, so the configured value is
     not sent. Callers still pass it, and the cache key includes it. Thinking
@@ -264,7 +351,8 @@ def _call_anthropic[ModelT: BaseModel](
             f"(stop={message.stop_reason}, blocks={kinds})"
         )
         raise ValueError(message_text)
-    return parsed
+    usage = message.usage
+    return parsed, usage.input_tokens, usage.output_tokens
 
 
 def _cache_key(model_name: str, text: str, normalize: bool) -> str:
@@ -280,17 +368,21 @@ def _llm_cache_key(
     temperature: float,
     max_tokens: int,
     schema: str,
+    repetition: int | None = None,
 ) -> str:
+    payload_body: dict[str, object] = {
+        "model": model,
+        "system": system,
+        "prompt": prompt,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "schema": schema,
+        "thinking": "disabled",
+    }
+    if repetition is not None:
+        payload_body["repetition"] = repetition
     payload = json.dumps(
-        {
-            "model": model,
-            "system": system,
-            "prompt": prompt,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "schema": schema,
-            "thinking": "disabled",
-        },
+        payload_body,
         ensure_ascii=False,
         sort_keys=True,
     )

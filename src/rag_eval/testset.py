@@ -645,7 +645,7 @@ def build_completion(config: ExperimentConfig) -> CompleteFn:
             max_tokens=max_tokens,
             output_type=DraftQuestion,
             cache_dir=cache_dir,
-        )
+        ).output
 
     return complete
 
