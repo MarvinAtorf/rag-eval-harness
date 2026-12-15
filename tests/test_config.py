@@ -60,6 +60,14 @@ def test_start_grid_has_54_variants_and_one_baseline() -> None:
     assert by_embedding["minilm"].query_prefix == ""
     assert by_embedding["bge-m3"].normalize is True
     assert by_embedding["bge-m3"].batch_size == 8
+    assert config.generation.max_tokens == 512
+    assert "{refusal_answer}" in config.generation.system_prompt
+    assert "{question}" in config.generation.user_prompt
+    assert "{context}" in config.generation.user_prompt
+    assert config.pricing["claude-haiku-5-5"].input_per_mtok == 0.10
+    assert config.pricing["claude-haiku-5-5"].output_per_mtok == 0.50
+    assert config.pricing["claude-sonnet-5-5"].input_per_mtok == 2.00
+    assert config.pricing["claude-sonnet-5-5"].output_per_mtok == 10.00
 
 
 def test_testset_ratios_must_sum_to_one() -> None:
