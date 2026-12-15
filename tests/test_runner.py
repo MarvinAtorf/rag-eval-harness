@@ -27,8 +27,11 @@ from rag_eval.judge import (
 )
 from rag_eval.metrics import RetrievalResult, VariantSummary
 from rag_eval.runner import (
+    RunReport,
+    VariantRunSummary,
     call_with_backoff,
     estimate_cost,
+    render_summary,
     resolve_retrieval_run,
     run_selected_variants,
     select_run_variants,
@@ -676,6 +679,53 @@ def _console() -> Console:
 
 async def _no_sleep(_seconds: float) -> None:
     return None
+
+
+def test_summary_fits_a_narrow_terminal() -> None:
+    report = RunReport(
+        run_id="run",
+        variants=[
+            VariantRunSummary(
+                variant_id="recursive_800__bge-m3__k10__rerank",
+                is_baseline=False,
+                hit_rate=1.0,
+                mrr=0.923,
+                faithfulness=0.99,
+                relevance=1.0,
+                recall=1.0,
+                correctness=1.0,
+                refusal_rate=0.02,
+                mean_context_chars=2400,
+                mean_latency_ms=180.5,
+                true_cost_per_question=0.012345,
+            ),
+            VariantRunSummary(
+                variant_id="fixed_512__minilm__k5__off",
+                is_baseline=True,
+                hit_rate=0.622,
+                mrr=0.533,
+                faithfulness=0.98,
+                relevance=0.66,
+                recall=0.67,
+                correctness=0.64,
+                refusal_rate=0.1,
+                mean_context_chars=1800,
+                mean_latency_ms=90.0,
+                true_cost_per_question=0.010000,
+            ),
+        ],
+        billed_usd=1.5,
+        true_cost_usd=1.5,
+    )
+    buffer = io.StringIO()
+    render_summary(report, Console(file=buffer, width=80, force_terminal=False))
+    text = buffer.getvalue()
+    assert "recursive_800__bge-m3__k10__rerank" in text
+    assert "fixed_512__minilm__k5__off" in text
+    assert "faith 0.990" in text
+    assert "$/q 0.012345" in text
+    assert "Billed this run $1.500000" in text
+    assert all(len(line) <= 80 for line in text.splitlines())
 
 
 def _record(delays: list[float]):

@@ -675,8 +675,21 @@ def render_estimate(estimate: CostEstimate, console: Console) -> None:
 
 
 def render_summary(report: RunReport, console: Console) -> None:
-    """Print the per-variant summary, with the baseline highlighted."""
-    wide = Console(width=max(console.width, 220))
+    """Print the per-variant summary, with the baseline highlighted.
+
+    A full grid of eleven columns is wider than a typical terminal, and a
+    console wider than the terminal just wraps mid-cell. Narrow terminals get
+    one variant on three short lines instead.
+    """
+    if console.width >= 150:
+        _render_summary_table(report, console)
+    else:
+        _render_summary_compact(report, console)
+    console.print(f"Billed this run ${report.billed_usd:.6f}")
+    console.print(f"True cost ${report.true_cost_usd:.6f}")
+
+
+def _render_summary_table(report: RunReport, console: Console) -> None:
     table = Table(title="Run summary")
     for heading, justify in (
         ("variant", "left"),
@@ -691,12 +704,7 @@ def render_summary(report: RunReport, console: Console) -> None:
         ("latency ms", "right"),
         ("USD/q", "right"),
     ):
-        table.add_column(
-            heading,
-            justify=justify,
-            min_width=36 if heading == "variant" else None,
-            overflow="fold",
-        )
+        table.add_column(heading, justify=justify, no_wrap=True)
     for row in report.variants:
         table.add_row(
             row.variant_id,
@@ -712,9 +720,29 @@ def render_summary(report: RunReport, console: Console) -> None:
             f"${row.true_cost_per_question:.6f}",
             style="bold yellow" if row.is_baseline else None,
         )
-    wide.print(table)
-    wide.print(f"Billed this run ${report.billed_usd:.6f}")
-    wide.print(f"True cost ${report.true_cost_usd:.6f}")
+    console.print(table)
+
+
+def _render_summary_compact(report: RunReport, console: Console) -> None:
+    console.print("Run summary")
+    console.print(f"{'variant':<36} {'hit':>5} {'mrr':>5} {'corr':>5} {'ref':>5}")
+    for row in report.variants:
+        style = "bold yellow" if row.is_baseline else None
+        console.print(
+            f"{row.variant_id:<36} {row.hit_rate:5.3f} {row.mrr:5.3f} "
+            f"{row.correctness:5.3f} {row.refusal_rate:5.3f}",
+            style=style,
+        )
+        console.print(
+            f"  faith {row.faithfulness:.3f}  relev {row.relevance:.3f}  "
+            f"recall {row.recall:.3f}",
+            style=style,
+        )
+        console.print(
+            f"  chars {row.mean_context_chars:.0f}  ms {row.mean_latency_ms:.1f}  "
+            f"$/q {row.true_cost_per_question:.6f}",
+            style=style,
+        )
 
 
 async def _run_stages(
