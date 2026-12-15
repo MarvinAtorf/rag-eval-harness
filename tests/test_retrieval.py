@@ -35,6 +35,75 @@ def test_top_k_slices_stay_nested() -> None:
     assert [chunk.chunk_id for chunk in top3] == ["c0", "c1", "c2"]
 
 
+def test_warm_up_runs_once_per_model_before_timing() -> None:
+    order: list[str] = []
+
+    def search(name: str, vector: list[float], k: int) -> list[ScoredChunk]:
+        del name, vector, k
+        order.append("search")
+        return []
+
+    def rerank(query: str, passages: list[str]) -> list[float]:
+        order.append(f"rerank:{query}")
+        return [0.0] * len(passages)
+
+    specs = [
+        EmbeddingSpec(
+            id=name,
+            model="shared-model" if name != "bge" else "other-model",
+            query_prefix="",
+            passage_prefix="",
+            normalize=True,
+            batch_size=2,
+        )
+        for name in ("minilm", "e5", "bge")
+    ]
+
+    def embed_query(embedding: EmbeddingSpec, text: str) -> list[float]:
+        order.append(f"embed:{embedding.model}:{text}")
+        return [0.0]
+
+    variant = Variant(
+        variant_id="fixed__minilm__k3__off",
+        chunking="fixed",
+        embedding="minilm",
+        top_k=3,
+        reranker=False,
+        is_baseline=False,
+    )
+    item = Item(
+        question_id="q001",
+        question="Weshalb qualmt der Kessel gerade am Montagmorgen?",
+        ground_truth_answer="alpha",
+        source_doc="a.txt",
+        source_passage="x" * 20,
+        passage_start=0,
+        passage_end=20,
+        question_type="factual",
+        evidence_spans=[EvidenceSpan(start=0, end=10)],
+    )
+    collect_results(
+        [item],
+        [variant],
+        specs,
+        ["fixed"],
+        embed_query=embed_query,
+        search=search,
+        rerank=rerank,
+        k_max=3,
+        k_max_with_reranker=3,
+        threshold=0.5,
+    )
+    assert order[:3] == [
+        "embed:shared-model:warmup",
+        "embed:other-model:warmup",
+        "rerank:warmup",
+    ]
+    assert order.index("search") > order.index("rerank:warmup")
+    assert order.count("embed:shared-model:warmup") == 1
+    assert order.count("rerank:warmup") == 1
+
+
 def test_collect_results_slices_one_search_per_limit() -> None:
     seen: list[int] = []
 
@@ -98,7 +167,8 @@ def test_collect_results_slices_one_search_per_limit() -> None:
         threshold=0.5,
     )
     assert seen == [10, 12]
-    assert prefixed == ["query: Weshalb qualmt der Kessel gerade am Montagmorgen?"]
+    assert prefixed[0] == "query: warmup"
+    assert prefixed[1:] == ["query: Weshalb qualmt der Kessel gerade am Montagmorgen?"]
     by_id = {result.variant_id: result.retrieved_chunk_ids for result in results}
     assert set(by_id["fixed__minilm__k3__off"]) <= set(by_id["fixed__minilm__k5__off"])
     assert set(by_id["fixed__minilm__k5__off"]) <= set(by_id["fixed__minilm__k10__off"])

@@ -63,6 +63,7 @@ def collect_results(
     }
     embedding_by_id = {spec.id: spec for spec in embeddings}
     top_ks = sorted({variant.top_k for variant in variants})
+    _warm_up(embeddings, embed_query, rerank)
     results: list[RetrievalResult] = []
     for item in items:
         for embedding_id, spec in embedding_by_id.items():
@@ -121,6 +122,21 @@ def cross_encode(
 
 
 RERANKERS: dict[str, Callable[..., list[float]]] = {"cross-encoder": cross_encode}
+
+
+def _warm_up(
+    embeddings: list[EmbeddingSpec],
+    embed_query: EmbedQueryFn,
+    rerank: RerankFn,
+) -> None:
+    """Load each encoder and the reranker before any timed call."""
+    loaded: set[str] = set()
+    for spec in embeddings:
+        if spec.model in loaded:
+            continue
+        loaded.add(spec.model)
+        embed_query(spec, f"{spec.query_prefix}warmup")
+    rerank("warmup", ["warmup"])
 
 
 def _timed_search(
