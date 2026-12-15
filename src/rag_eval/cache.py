@@ -100,6 +100,19 @@ def complete_structured[ModelT: BaseModel](
     zero latency.
     """
     cache_dir.mkdir(parents=True, exist_ok=True)
+    hit = lookup_structured(
+        model=model,
+        system=system,
+        prompt=prompt,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        output_type=output_type,
+        cache_dir=cache_dir,
+        repetition=repetition,
+        thinking=thinking,
+    )
+    if hit is not None:
+        return hit
     schema = json.dumps(output_type.model_json_schema(), sort_keys=True)
     key = _llm_cache_key(
         model,
@@ -112,11 +125,6 @@ def complete_structured[ModelT: BaseModel](
         thinking,
     )
     with Cache(str(cache_dir)) as cache:
-        cached = cache.get(key)
-        if isinstance(cached, str):
-            hit = _structured_hit(cached, output_type)
-            if hit is not None:
-                return hit
         started = time.perf_counter()
         parsed, tokens_in, tokens_out = _call_anthropic(
             model=model,
@@ -145,6 +153,42 @@ def complete_structured[ModelT: BaseModel](
             latency_ms=latency_ms,
             cached=False,
         )
+
+
+def lookup_structured[ModelT: BaseModel](
+    *,
+    model: str,
+    system: str,
+    prompt: str,
+    temperature: float,
+    max_tokens: int,
+    output_type: type[ModelT],
+    cache_dir: Path,
+    repetition: int | None = None,
+    thinking: Literal["disabled", "between_tools"] = "disabled",
+) -> StructuredCompletion[ModelT] | None:
+    """Return a cached structured completion, or ``None`` when it is missing.
+
+    The client is not called.
+    """
+    if not cache_dir.exists():
+        return None
+    schema = json.dumps(output_type.model_json_schema(), sort_keys=True)
+    key = _llm_cache_key(
+        model,
+        system,
+        prompt,
+        temperature,
+        max_tokens,
+        schema,
+        repetition,
+        thinking,
+    )
+    with Cache(str(cache_dir)) as cache:
+        cached = cache.get(key)
+    if not isinstance(cached, str):
+        return None
+    return _structured_hit(cached, output_type)
 
 
 def _structured_hit[ModelT: BaseModel](
@@ -204,6 +248,39 @@ class _CachedText(BaseModel):
     latency_ms: float = Field(ge=0)
 
 
+def lookup_text(
+    *,
+    model: str,
+    system: str,
+    prompt: str,
+    temperature: float,
+    max_tokens: int,
+    cache_dir: Path,
+) -> TextCompletion | None:
+    """Return a cached text completion, or ``None`` when it is missing.
+
+    The client is not called.
+    """
+    if not cache_dir.exists():
+        return None
+    key = _text_cache_key(model, system, prompt, temperature, max_tokens)
+    with Cache(str(cache_dir)) as cache:
+        cached = cache.get(key)
+    if not isinstance(cached, str):
+        return None
+    try:
+        payload = _CachedText.model_validate_json(cached)
+    except ValidationError:
+        return None
+    return TextCompletion(
+        text=payload.text,
+        tokens_in=payload.tokens_in,
+        tokens_out=payload.tokens_out,
+        latency_ms=payload.latency_ms,
+        cached=True,
+    )
+
+
 def complete_text(
     *,
     model: str,
@@ -219,22 +296,18 @@ def complete_text(
     is true, and the client is not called.
     """
     cache_dir.mkdir(parents=True, exist_ok=True)
+    hit = lookup_text(
+        model=model,
+        system=system,
+        prompt=prompt,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        cache_dir=cache_dir,
+    )
+    if hit is not None:
+        return hit
     key = _text_cache_key(model, system, prompt, temperature, max_tokens)
     with Cache(str(cache_dir)) as cache:
-        cached = cache.get(key)
-        if isinstance(cached, str):
-            try:
-                payload = _CachedText.model_validate_json(cached)
-            except ValidationError:
-                payload = None
-            if payload is not None:
-                return TextCompletion(
-                    text=payload.text,
-                    tokens_in=payload.tokens_in,
-                    tokens_out=payload.tokens_out,
-                    latency_ms=payload.latency_ms,
-                    cached=True,
-                )
         started = time.perf_counter()
         text, tokens_in, tokens_out = _call_anthropic_text(
             model=model,

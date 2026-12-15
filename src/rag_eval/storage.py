@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from rag_eval.chunking import Chunk
 from rag_eval.config import Variant
 from rag_eval.metrics import RetrievalResult
@@ -37,7 +39,8 @@ CREATE TABLE IF NOT EXISTS runs (
     timestamp TEXT NOT NULL,
     config_hash TEXT NOT NULL,
     git_commit TEXT NOT NULL,
-    notes TEXT NOT NULL
+    notes TEXT NOT NULL,
+    selected_variants TEXT
 )
 """
 
@@ -93,6 +96,7 @@ CREATE TABLE IF NOT EXISTS generation_results (
     judge_billed_usd REAL,
     judge_latency_ms REAL,
     judge_cached INTEGER,
+    judge_config_hash TEXT,
     PRIMARY KEY (run_id, variant_id, question_id)
 )
 """
@@ -109,6 +113,7 @@ _JUDGE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("judge_billed_usd", "REAL"),
     ("judge_latency_ms", "REAL"),
     ("judge_cached", "INTEGER"),
+    ("judge_config_hash", "TEXT"),
 )
 
 
@@ -274,8 +279,17 @@ def write_generation_results(db_path: Path, results: list[GenerationResult]) -> 
         )
 
 
-def write_judge_results(db_path: Path, results: list[JudgeResult]) -> None:
-    """Store judge scores on generation rows that already exist."""
+def write_judge_results(
+    db_path: Path,
+    results: list[JudgeResult],
+    *,
+    judge_config_hash: str,
+) -> None:
+    """Store judge scores and the config hash that produced them.
+
+    The hash is written in the same update as the scores. Callers pass the
+    hash of the config that just produced these scores.
+    """
     with _connect(db_path) as connection:
         for result in results:
             key = (result.run_id, result.variant_id, result.question_id)
@@ -304,7 +318,8 @@ def write_judge_results(db_path: Path, results: list[JudgeResult]) -> None:
                     judge_cost_usd = ?,
                     judge_billed_usd = ?,
                     judge_latency_ms = ?,
-                    judge_cached = ?
+                    judge_cached = ?,
+                    judge_config_hash = ?
                 WHERE run_id = ? AND variant_id = ? AND question_id = ?
                 """,
                 (
@@ -319,6 +334,7 @@ def write_judge_results(db_path: Path, results: list[JudgeResult]) -> None:
                     result.judge_billed_usd,
                     result.judge_latency_ms,
                     int(result.judge_cached),
+                    judge_config_hash,
                     *key,
                 ),
             )
@@ -345,7 +361,8 @@ def read_generation_results(
                    tokens_in, tokens_out, cost_usd, billed_usd, latency_ms, cached,
                    faithfulness, answer_relevance, context_recall, answer_correctness,
                    judge_reasoning, judge_tokens_in, judge_tokens_out, judge_cost_usd,
-                   judge_billed_usd, judge_latency_ms, judge_cached
+                   judge_billed_usd, judge_latency_ms, judge_cached,
+                   judge_config_hash
             FROM generation_results
             WHERE run_id = ? AND variant_id = ?
             ORDER BY question_id
@@ -378,6 +395,7 @@ def read_generation_results(
                 judge_cached=(
                     None if row["judge_cached"] is None else bool(row["judge_cached"])
                 ),
+                judge_config_hash=row["judge_config_hash"],
             )
             for row in cursor
         ]
@@ -412,19 +430,175 @@ def read_chunks_by_ids(db_path: Path, chunk_ids: list[str]) -> list[Chunk]:
     return [by_id[chunk_id] for chunk_id in chunk_ids]
 
 
+class StoredRun(BaseModel):
+    """One row from the runs table."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    timestamp: str
+    config_hash: str
+    git_commit: str
+    notes: str
+    selected_variants: list[str] = Field(default_factory=list)
+
+
 def latest_run_id(db_path: Path) -> str:
+    """Return the run with the newest timestamp."""
+    return latest_run(db_path).run_id
+
+
+def latest_run(db_path: Path) -> StoredRun:
     """Return the run with the newest timestamp."""
     if not db_path.exists():
         raise ValueError(f"no runs in {db_path}")
-    with sqlite3.connect(db_path) as connection:
+    with _open(db_path) as connection:
         if not _table_exists(connection, "runs"):
             raise ValueError(f"no runs in {db_path}")
+        _ensure_run_columns(connection)
+        connection.row_factory = sqlite3.Row
         row = connection.execute(
-            "SELECT run_id FROM runs ORDER BY timestamp DESC LIMIT 1"
+            """
+            SELECT run_id, timestamp, config_hash, git_commit, notes, selected_variants
+            FROM runs
+            ORDER BY timestamp DESC
+            LIMIT 1
+            """
         ).fetchone()
     if row is None:
         raise ValueError(f"no runs in {db_path}")
-    return str(row[0])
+    raw_variants = row["selected_variants"]
+    selected = json.loads(raw_variants) if isinstance(raw_variants, str) else []
+    if not isinstance(selected, list):
+        selected = []
+    return StoredRun(
+        run_id=row["run_id"],
+        timestamp=row["timestamp"],
+        config_hash=row["config_hash"],
+        git_commit=row["git_commit"],
+        notes=row["notes"],
+        selected_variants=[str(item) for item in selected],
+    )
+
+
+def set_run_config_hash(db_path: Path, run_id: str, config_hash: str) -> None:
+    """Store the retrieval hash used to decide whether this run can be reused."""
+    with _connect(db_path) as connection:
+        cursor = connection.execute(
+            "UPDATE runs SET config_hash = ? WHERE run_id = ?",
+            (config_hash, run_id),
+        )
+        if cursor.rowcount != 1:
+            raise ValueError(f"no run {run_id}")
+
+
+def record_run_selection(db_path: Path, run_id: str, variant_ids: list[str]) -> None:
+    """Store the judged variant ids and the commit that selected them."""
+    payload = json.dumps(variant_ids, ensure_ascii=False)
+    with _connect(db_path) as connection:
+        cursor = connection.execute(
+            """
+            UPDATE runs
+            SET selected_variants = ?, git_commit = ?
+            WHERE run_id = ?
+            """,
+            (payload, current_git_commit(), run_id),
+        )
+        if cursor.rowcount != 1:
+            raise ValueError(f"no run {run_id}")
+
+
+def retrieval_is_complete(
+    db_path: Path,
+    run_id: str,
+    variant_ids: list[str],
+    question_ids: list[str],
+) -> bool:
+    """Return whether the run has one retrieval row for every variant and question."""
+    if not variant_ids or not question_ids or not db_path.exists():
+        return False
+    with _open(db_path) as connection:
+        if not _table_exists(connection, "retrieval_results"):
+            return False
+        rows = connection.execute(
+            """
+            SELECT variant_id, question_id
+            FROM retrieval_results
+            WHERE run_id = ?
+            """,
+            (run_id,),
+        ).fetchall()
+    found = {(str(variant_id), str(question_id)) for variant_id, question_id in rows}
+    expected = {
+        (variant_id, question_id)
+        for variant_id in variant_ids
+        for question_id in question_ids
+    }
+    return found == expected
+
+
+def generated_question_ids(db_path: Path, run_id: str, variant_id: str) -> set[str]:
+    """Return question ids that already have an answer row."""
+    if not db_path.exists():
+        return set()
+    with _open(db_path) as connection:
+        if not _table_exists(connection, "generation_results"):
+            return set()
+        rows = connection.execute(
+            """
+            SELECT question_id FROM generation_results
+            WHERE run_id = ? AND variant_id = ?
+            """,
+            (run_id, variant_id),
+        ).fetchall()
+    return {str(row[0]) for row in rows}
+
+
+def judged_question_ids(
+    db_path: Path,
+    run_id: str,
+    variant_id: str,
+    judge_config_hash: str,
+) -> set[str]:
+    """Return questions whose scores were stored for this judge config."""
+    if not db_path.exists():
+        return set()
+    with _open(db_path) as connection:
+        if not _table_exists(connection, "generation_results"):
+            return set()
+        _ensure_judge_columns(connection)
+        rows = connection.execute(
+            """
+            SELECT question_id FROM generation_results
+            WHERE run_id = ? AND variant_id = ?
+              AND judge_config_hash = ? AND answer_correctness IS NOT NULL
+            """,
+            (run_id, variant_id, judge_config_hash),
+        ).fetchall()
+    return {str(row[0]) for row in rows}
+
+
+def mean_true_costs(db_path: Path) -> tuple[float | None, float | None]:
+    """Return the mean true generation cost and the mean true judge-call cost.
+
+    Judge rows that never called the model are left out of the judge mean.
+    """
+    if not db_path.exists():
+        return None, None
+    with _open(db_path) as connection:
+        if not _table_exists(connection, "generation_results"):
+            return None, None
+        _ensure_judge_columns(connection)
+        generation = connection.execute(
+            "SELECT AVG(cost_usd) FROM generation_results"
+        ).fetchone()
+        judge = connection.execute(
+            """
+            SELECT AVG(judge_cost_usd) FROM generation_results
+            WHERE judge_tokens_in > 0
+            """
+        ).fetchone()
+    return _mean(generation), _mean(judge)
 
 
 def read_retrieval_results(db_path: Path, run_id: str) -> list[sqlite3.Row]:
@@ -458,21 +632,43 @@ def current_git_commit() -> str:
         return "unknown"
 
 
+def _mean(row: tuple[object, ...] | None) -> float | None:
+    if row is None or row[0] is None:
+        return None
+    return float(row[0])
+
+
+def _open(db_path: Path) -> sqlite3.Connection:
+    connection = sqlite3.connect(db_path, timeout=30.0)
+    connection.execute("PRAGMA journal_mode=WAL")
+    return connection
+
+
 @contextmanager
 def _connect(db_path: Path) -> Iterator[sqlite3.Connection]:
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(db_path)
+    connection = _open(db_path)
     try:
         connection.execute(_CREATE_CHUNKS)
         connection.execute(_CREATE_RUNS)
         connection.execute(_CREATE_VARIANTS)
         connection.execute(_CREATE_RETRIEVAL)
         connection.execute(_CREATE_GENERATION)
+        _ensure_run_columns(connection)
         _ensure_judge_columns(connection)
         yield connection
         connection.commit()
     finally:
         connection.close()
+
+
+def _ensure_run_columns(connection: sqlite3.Connection) -> None:
+    """Add selection storage to a runs table created before M6."""
+    if not _table_exists(connection, "runs"):
+        return
+    present = {row[1] for row in connection.execute("PRAGMA table_info(runs)")}
+    if "selected_variants" not in present:
+        connection.execute("ALTER TABLE runs ADD COLUMN selected_variants TEXT")
 
 
 def _ensure_judge_columns(connection: sqlite3.Connection) -> None:

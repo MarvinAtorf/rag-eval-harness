@@ -66,6 +66,14 @@ retrieval:
   k_max: 10
   k_max_with_reranker: 20
 
+runner:
+  n_per_k: 4
+  max_concurrency: 5
+  max_retries: 5
+  retry_base_seconds: 1
+  extra_variants:
+    - fixed_512__e5-small__k5__off
+
 llm:
   generator:
     provider: anthropic

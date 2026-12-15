@@ -111,6 +111,27 @@ class RetrievalSettings(BaseModel):
     k_max_with_reranker: int = Field(ge=1)
 
 
+class RunnerSettings(BaseModel):
+    """How many variants to judge, and how LLM calls are paced."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    n_per_k: int = Field(ge=1)
+    max_concurrency: int = Field(ge=1)
+    max_retries: int = Field(ge=0)
+    retry_base_seconds: float = Field(gt=0)
+    extra_variants: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def extra_ids_are_usable(self) -> Self:
+        """Reject duplicate or blank variant ids."""
+        if any(not variant_id.strip() for variant_id in self.extra_variants):
+            raise ValueError("runner extra_variants must not be empty")
+        if len(self.extra_variants) != len(set(self.extra_variants)):
+            raise ValueError("runner extra_variants must be unique")
+        return self
+
+
 class RerankerSettings(BaseModel):
     """Reranker model and the on/off options in the grid."""
 
@@ -305,6 +326,7 @@ class ExperimentConfig(BaseModel):
     reranker: RerankerSettings
     baseline: BaselineSpec
     retrieval: RetrievalSettings
+    runner: RunnerSettings
     llm: LLMConfig
     generation: GenerationSettings
     judge: JudgeSettings
@@ -348,6 +370,15 @@ class ExperimentConfig(BaseModel):
         baseline_count = sum(variant.is_baseline for variant in self.variants)
         if baseline_count != 1:
             raise ValueError("grid must contain exactly one baseline variant")
+        known = {variant.variant_id for variant in self.variants}
+        unknown = [
+            variant_id
+            for variant_id in self.runner.extra_variants
+            if variant_id not in known
+        ]
+        if unknown:
+            preview = ", ".join(unknown)
+            raise ValueError(f"runner extra_variants not in the grid: {preview}")
         return self
 
 
@@ -394,5 +425,26 @@ def load_config(path: Path) -> ExperimentConfig:
 def experiment_hash(config: ExperimentConfig) -> str:
     """Return a stable hash of the experiment settings, ignoring derived variants."""
     payload = config.model_dump(mode="json", exclude={"variants"})
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def retrieval_config_hash(config: ExperimentConfig) -> str:
+    """Hash the settings that change stored retrieval rows.
+
+    Prompts, prices, testset sampling, paths, and runner limits are omitted.
+    ``top_n`` is omitted because it does not change the retrieved chunks.
+    """
+    payload = {
+        "device": config.device,
+        "ingest": config.ingest.model_dump(mode="json"),
+        "chunking": [
+            spec.model_dump(mode="json", exclude_none=True) for spec in config.chunking
+        ],
+        "embeddings": [spec.model_dump(mode="json") for spec in config.embeddings],
+        "top_k": list(config.top_k),
+        "reranker": config.reranker.model_dump(mode="json"),
+        "retrieval": config.retrieval.model_dump(mode="json", exclude={"top_n"}),
+    }
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()

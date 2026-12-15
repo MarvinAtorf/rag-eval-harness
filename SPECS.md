@@ -204,12 +204,12 @@ rag-eval-harness/
 
 #### M6 – Runner & Storage
 **Branch:** `feat/m6-experiment-runner`
-- [ ] `rag-eval run --top-n 12`: Retrieval für alle, Generierung + Judge für Top-N + Baseline
-- [ ] asyncio + Semaphore, Rate-Limit beachten
-- [ ] Kostenschätzung **vor** dem Start + Bestätigung, Fortschritt via Rich
-- [ ] `config_hash` und `git_commit` in `runs` speichern
+- [x] `rag-eval run [--n-per-k 4] [--yes]`: neuesten Retrieval-Lauf wiederverwenden, wenn der Retrieval-Hash passt, sonst Retrieval zuerst. Auswahl ist `select_top_variants(n_per_k)` plus Baseline plus `runner.extra_variants`, jeweils einmal.
+- [x] asyncio + Semaphore (`runner.max_concurrency`). Backoff bei Rate-Limit, HTTP 500/502/503 und Verbindungs-/Timeout-Fehlern, höchstens 5 Wiederholungen. Schreiben pro Frage. Zeilen mit dem aktuellen `judge_config_hash` werden übersprungen. Der Hash wird nur zusammen mit Scores geschrieben, die unter dieser Judge-Config entstanden sind.
+- [x] Kostenschätzung vor dem Start (nur uncached Calls, Mittelwert der echten Kosten, sonst Token-Heuristik) plus Bestätigung, Fortschritt via Rich, Summary je Variante.
+- [x] `runs` speichert `config_hash`, `git_commit` und die gewählten Varianten.
 
-**DoD:** Kompletter Lauf ohne Fehler, alle Tabellen gefüllt, Gesamtkosten ausgegeben.
+**DoD:** Dry-Run `--n-per-k 1` und der volle Lauf liefen ohne Fehler. Summary und abgerechnete Kosten stehen im PR.
 
 ---
 
@@ -392,7 +392,7 @@ Zu Beginn jedes Milestones führt der Agent selbstständig aus:
 - Eine Agent-Session pro Milestone, `@SPECS.md` + Milestone-Nummer referenzieren
 - Vor dem Coden: Cursor einen Plan für den Milestone erstellen lassen, prüfen, dann umsetzen
 - Nach dem Milestone: Self-Review des PRs → Squash-Merge → nächster Milestone
-- Vor M6 einen Dry-Run mit 5 Fragen × 2 Varianten
+- M6-Dry-Run: `rag-eval run --n-per-k 1` über alle Fragen, danach der volle Lauf
 - Erst mit 10 Fragen testen, dann hochskalieren
 
 ---
