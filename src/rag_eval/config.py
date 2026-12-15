@@ -152,6 +152,44 @@ class IngestSettings(BaseModel):
         return self
 
 
+class TestsetSettings(BaseModel):
+    """How many questions to draw, and how a draft is accepted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target_count: int = Field(ge=1)
+    factual_ratio: float = Field(ge=0, le=1)
+    multi_hop_ratio: float = Field(ge=0, le=1)
+    unanswerable_ratio: float = Field(ge=0, le=1)
+    passage_min_chars: int = Field(ge=1)
+    passage_max_chars: int = Field(ge=1)
+    seed: int
+    review_sample: int = Field(ge=1)
+    max_tokens: int = Field(ge=1)
+    refusal_answer: str = Field(min_length=1)
+    max_shared_ngram: int = Field(ge=1)
+    max_evidence_word_overlap: float = Field(ge=0, le=1)
+    min_answer_grounding: float = Field(ge=0, le=1)
+    max_digit_ratio: float = Field(ge=0, le=1)
+    max_short_line_ratio: float = Field(ge=0, le=1)
+    short_line_chars: int = Field(ge=1)
+    blocklist: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def ratios_and_bounds(self) -> Self:
+        """Reject a mix or a passage window that cannot be sampled."""
+        total = self.factual_ratio + self.multi_hop_ratio + self.unanswerable_ratio
+        if abs(total - 1.0) > 1e-6:
+            raise ValueError("testset ratios must sum to 1")
+        if self.passage_min_chars >= self.passage_max_chars:
+            raise ValueError("passage_min_chars must be < passage_max_chars")
+        if self.review_sample > self.target_count:
+            raise ValueError("review_sample must be <= target_count")
+        if any(not phrase.strip() for phrase in self.blocklist):
+            raise ValueError("blocklist entries must not be empty")
+        return self
+
+
 class PathsConfig(BaseModel):
     """Filesystem locations used by the harness."""
 
@@ -190,6 +228,7 @@ class ExperimentConfig(BaseModel):
     baseline: BaselineSpec
     retrieval: RetrievalSettings
     llm: LLMConfig
+    testset: TestsetSettings
     paths: PathsConfig
 
     @computed_field

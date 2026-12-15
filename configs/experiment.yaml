@@ -63,6 +63,36 @@ llm:
     model: claude-sonnet-5-5
   temperature: 0
 
+testset:
+  target_count: 56
+  factual_ratio: 0.6
+  multi_hop_ratio: 0.3
+  unanswerable_ratio: 0.1
+  passage_min_chars: 400
+  passage_max_chars: 1200
+  seed: 42
+  review_sample: 10
+  max_tokens: 512
+  refusal_answer: nicht im Kontext
+  max_shared_ngram: 5
+  max_evidence_word_overlap: 0.6
+  min_answer_grounding: 0.5
+  max_digit_ratio: 0.25
+  max_short_line_ratio: 0.5
+  short_line_chars: 40
+  blocklist:
+    - Text
+    - Abschnitt
+    - Passage
+    - oben
+    - hier genannt
+    - dieser Artikel
+    - genannt
+    - laut der Beschreibung
+    - laut den Angaben
+    - laut Definition
+    - beschrieben
+
 paths:
   raw_dir: data/raw
   testset: data/testset.jsonl
