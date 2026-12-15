@@ -246,11 +246,11 @@ Sidebar: Run-Auswahl + Filter (Chunking, Embedding, Reranker). Daten via `@st.ca
 
 #### M8 – README & Release
 **Branch:** `docs/m8-readme`
-- [ ] Problem → Ansatz → Ergebnisse → Learnings
-- [ ] Baseline-vs-Best-Ergebnis prominent oben
+- [x] Problem → Ansatz → Ergebnisse → Learnings
+- [x] Baseline-vs-Best-Ergebnis prominent oben
 - [ ] 3–4 Screenshots / GIF
-- [ ] Limitations (synthetisches Testset, Judge-Bias)
-- [ ] Setup in ≤ 5 Befehlen
+- [x] Limitations (synthetisches Testset, Judge-Bias)
+- [x] Setup in ≤ 5 Befehlen
 - [ ] Deployment auf Streamlit Community Cloud mit Demo-DB, Link in README
 - [ ] Release-Tag `v1.0.0`
 
