@@ -75,6 +75,20 @@ llm:
     model: claude-sonnet-5-5
   temperature: 0
 
+generation:
+  max_tokens: 512
+  system_prompt: |
+    Beantworte die Frage ausschließlich anhand des gegebenen Kontexts.
+    Antworte knapp und auf Deutsch.
+    Wenn der Kontext die Antwort nicht enthält, antworte exakt mit: {refusal_answer}
+  user_prompt: |
+    Kontext:
+    {context}
+
+    Frage:
+    {question}
+  context_block: "[{index}] Quelle: {doc}\n{text}"
+
 testset:
   target_count: 56
   factual_ratio: 0.6
@@ -113,3 +127,7 @@ paths:
   results_db: results/results.db
   cache_dir: .cache
   chroma_dir: .cache/chroma
+
+pricing:
+  claude-haiku-5-5: {input_per_mtok: 0.10, output_per_mtok: 0.50} # >100k prompt: 0.50 / 2.50
+  claude-sonnet-5-5: {input_per_mtok: 2.00, output_per_mtok: 10.00}

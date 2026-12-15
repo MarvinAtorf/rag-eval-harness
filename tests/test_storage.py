@@ -1,16 +1,22 @@
 """Tests for the chunks table."""
 
 import json
+import sqlite3
 from pathlib import Path
 
 from rag_eval.chunking import Chunk
 from rag_eval.config import Variant
+from rag_eval.generation import GenerationResult
 from rag_eval.metrics import RetrievalResult
 from rag_eval.storage import (
+    latest_run_id,
     read_chunks,
+    read_chunks_by_ids,
+    read_generation_results,
     read_retrieval_results,
     start_run,
     write_chunks,
+    write_generation_results,
     write_retrieval_results,
     write_variants,
 )
@@ -75,3 +81,49 @@ def test_retrieval_results_round_trip(tmp_path: Path) -> None:
     assert stored[0]["retrieval_latency_ms"] == 2.0
     assert json.loads(stored[0]["retrieved_chunk_ids"]) == ["c1", "c2"]
     assert read_chunks(tmp_path / "missing.db", "fixed_512") == []
+
+
+def test_generation_results_round_trip(tmp_path: Path) -> None:
+    db_path = tmp_path / "results.db"
+    run_id = start_run(db_path, "abc", "retrieval")
+    result = GenerationResult(
+        run_id=run_id,
+        variant_id="fixed_512__minilm__k5__off",
+        question_id="q001",
+        answer="Nicht im Kontext.",
+        refused=True,
+        tokens_in=12,
+        tokens_out=4,
+        cost_usd=0.000125,
+        billed_usd=0.0,
+        latency_ms=18.5,
+        cached=True,
+    )
+    write_generation_results(db_path, [result])
+    stored = read_generation_results(db_path, run_id, result.variant_id)
+    assert stored == [result]
+    with sqlite3.connect(db_path) as connection:
+        columns = connection.execute("PRAGMA table_info(generation_results)")
+        names = {row[1] for row in columns}
+    assert "refused" in names
+    assert "billed_usd" in names
+    assert "faithfulness" not in names
+    assert "answer_relevance" not in names
+    assert "context_recall" not in names
+    assert "judge_reasoning" not in names
+
+
+def test_latest_run_id_uses_newest_timestamp(tmp_path: Path) -> None:
+    db_path = tmp_path / "results.db"
+    start_run(db_path, "older", "retrieval")
+    newer = start_run(db_path, "newer", "retrieval")
+    assert latest_run_id(db_path) == newer
+
+
+def test_read_chunks_by_ids_keeps_requested_order(tmp_path: Path) -> None:
+    db_path = tmp_path / "results.db"
+    first = _chunk("fixed_512", 0, "alpha")
+    second = _chunk("fixed_512", 5, "beta")
+    write_chunks(db_path, "fixed_512", [first, second])
+    loaded = read_chunks_by_ids(db_path, [second.chunk_id, first.chunk_id])
+    assert [chunk.chunk_id for chunk in loaded] == [second.chunk_id, first.chunk_id]

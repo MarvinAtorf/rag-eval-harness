@@ -139,6 +139,44 @@ class LLMConfig(BaseModel):
     temperature: float
 
 
+class GenerationSettings(BaseModel):
+    """Prompt templates and the token budget for answer generation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_tokens: int = Field(ge=1)
+    system_prompt: str = Field(min_length=1)
+    user_prompt: str = Field(min_length=1)
+    context_block: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def placeholders_present(self) -> Self:
+        """Reject templates that cannot be filled at generation time."""
+        required = {
+            "system_prompt": ("{refusal_answer}",),
+            "user_prompt": ("{question}", "{context}"),
+            "context_block": ("{index}", "{doc}", "{text}"),
+        }
+        missing = [
+            f"{field} must contain {placeholder}"
+            for field, placeholders in required.items()
+            for placeholder in placeholders
+            if placeholder not in getattr(self, field)
+        ]
+        if missing:
+            raise ValueError("; ".join(missing))
+        return self
+
+
+class ModelPrice(BaseModel):
+    """USD price per million tokens for one model."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_per_mtok: float = Field(ge=0)
+    output_per_mtok: float = Field(ge=0)
+
+
 class IngestSettings(BaseModel):
     """Headings that end the body, and the table-of-contents line pattern."""
 
@@ -234,9 +272,11 @@ class ExperimentConfig(BaseModel):
     baseline: BaselineSpec
     retrieval: RetrievalSettings
     llm: LLMConfig
+    generation: GenerationSettings
     testset: TestsetSettings
     device: str = Field(min_length=1)
     paths: PathsConfig
+    pricing: dict[str, ModelPrice]
 
     @computed_field
     @property

@@ -189,9 +189,9 @@ rag-eval-harness/
 
 #### M4 – Antwortgenerierung
 **Branch:** `feat/m4-answer-generation`
-- [ ] Einheitlicher Prompt: Frage + Kontext → Antwort, sonst „nicht im Kontext“
-- [ ] Tokens, Kosten, Latenz pro Call erfassen
-- [ ] Alle LLM-Calls über Cache (Key = Prompt-Hash + Modell)
+- [x] Einheitlicher Prompt: Frage + Kontext → Antwort, sonst „nicht im Kontext“
+- [x] Tokens, Kosten, Latenz pro Call erfassen
+- [x] Alle LLM-Calls über Cache (Key = Prompt-Hash + Modell)
 
 **DoD:** 50 Antworten für eine Variante; zweiter Lauf kostet 0 €.
 
@@ -412,3 +412,4 @@ Zu Beginn jedes Milestones führt der Agent selbstständig aus:
 | Hit-Definition ungenau | Schwelle in Config, im README und auf Methodik-Seite dokumentieren |
 | Judge inkonsistent | Temperatur 0, Pydantic-Output, Stretch Goal 1 |
 | Milestone-Branch zweigt von veraltetem `main` ab | Git-Automatik Schritt 1 prüft gemergten PR vor dem Branchen |
+| Temperatur wird nicht an die API gesendet (vom Modell abgelehnt), Ausgaben sind nicht deterministisch | Reproduzierbarkeit kommt aus dem Cache: identische Prompts liefern die gespeicherte Antwort |
