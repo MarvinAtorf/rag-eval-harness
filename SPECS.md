@@ -159,14 +159,15 @@ rag-eval-harness/
 
 #### M2 – Testset-Generierung
 **Branch:** `feat/m2-testset-generation`
-- [ ] Zufällige Passagen ziehen (unabhängig vom Chunking!)
-- [ ] LLM erzeugt Frage + Ground-Truth (Pydantic-validiert)
-- [ ] ca. 10 % `unanswerable`-Fragen
-- [ ] Evidence-Spans: `{start, end}` absolut im bereinigten Dokument, eine Spanne pro Stützzitat, leer bei `unanswerable`
-- [ ] Fragen in eigenen Worten (`max_shared_ngram`) und ohne Blocklist-Verweise
-- [ ] `rag-eval testset --force` schreibt eine vorhandene Datei neu
-- [ ] 10 Fragen manuell prüfen, schlechte entfernen
-- [ ] Speichern als `testset.jsonl`
+- [x] Zufällige Passagen ziehen (unabhängig vom Chunking!)
+- [x] LLM erzeugt Frage + Ground-Truth (Pydantic-validiert)
+- [x] ca. 10 % `unanswerable`-Fragen
+- [x] Evidence-Spans: `{start, end}` absolut im bereinigten Dokument, eine Spanne pro Stützzitat, leer bei `unanswerable`
+- [x] Fragen in eigenen Worten (`max_shared_ngram`) und ohne Blocklist-Verweise
+- [x] Keine Zitat-Wiederholung (`max_evidence_word_overlap`), Antworten im Zitat geerdet (`min_answer_grounding`), keine Tabellenpassagen
+- [x] `rag-eval testset --force` schreibt eine vorhandene Datei neu
+- [x] 10 Fragen manuell prüfen, schlechte entfernen
+- [x] Speichern als `testset.jsonl`
 
 **DoD:** ≥ 50 geprüfte Fragen mit `source_passage` und Positionsangaben.
 
