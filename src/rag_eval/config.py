@@ -1,5 +1,7 @@
 """Load and validate the experiment configuration."""
 
+import hashlib
+import json
 import re
 from itertools import product
 from pathlib import Path
@@ -81,6 +83,10 @@ class EmbeddingSpec(BaseModel):
 
     id: str = Field(min_length=1)
     model: str = Field(min_length=1)
+    query_prefix: str
+    passage_prefix: str
+    normalize: bool
+    batch_size: int = Field(ge=1)
 
 
 class BaselineSpec(BaseModel):
@@ -229,6 +235,7 @@ class ExperimentConfig(BaseModel):
     retrieval: RetrievalSettings
     llm: LLMConfig
     testset: TestsetSettings
+    device: str = Field(min_length=1)
     paths: PathsConfig
 
     @computed_field
@@ -307,3 +314,10 @@ def load_config(path: Path) -> ExperimentConfig:
         message = f"expected a mapping in {path}"
         raise ValueError(message)
     return ExperimentConfig.model_validate(raw)
+
+
+def experiment_hash(config: ExperimentConfig) -> str:
+    """Return a stable hash of the experiment settings, ignoring derived variants."""
+    payload = config.model_dump(mode="json", exclude={"variants"})
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(raw.encode()).hexdigest()

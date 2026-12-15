@@ -53,6 +53,13 @@ def test_start_grid_has_54_variants_and_one_baseline() -> None:
     assert config.testset.max_digit_ratio == 0.25
     assert config.testset.max_short_line_ratio == 0.5
     assert config.testset.short_line_chars == 40
+    assert config.device == "auto"
+    by_embedding = {spec.id: spec for spec in config.embeddings}
+    assert by_embedding["e5-small"].query_prefix == "query: "
+    assert by_embedding["e5-small"].passage_prefix == "passage: "
+    assert by_embedding["minilm"].query_prefix == ""
+    assert by_embedding["bge-m3"].normalize is True
+    assert by_embedding["bge-m3"].batch_size == 8
 
 
 def test_testset_ratios_must_sum_to_one() -> None:
