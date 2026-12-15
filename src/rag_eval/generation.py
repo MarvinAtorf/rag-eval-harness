@@ -36,6 +36,17 @@ class GenerationResult(BaseModel):
     billed_usd: float = Field(ge=0)
     latency_ms: float = Field(ge=0)
     cached: bool
+    faithfulness: float | None = None
+    answer_relevance: float | None = None
+    context_recall: float | None = None
+    answer_correctness: float | None = None
+    judge_reasoning: str | None = None
+    judge_tokens_in: int | None = Field(default=None, ge=0)
+    judge_tokens_out: int | None = Field(default=None, ge=0)
+    judge_cost_usd: float | None = Field(default=None, ge=0)
+    judge_billed_usd: float | None = Field(default=None, ge=0)
+    judge_latency_ms: float | None = Field(default=None, ge=0)
+    judge_cached: bool | None = None
 
 
 def generate_answers(
@@ -56,7 +67,7 @@ def generate_answers(
     price = _require_price(config.pricing, config.llm.generator.model)
     if not items:
         return []
-    by_question = _retrieval_by_question(config, run_id, variant_id)
+    by_question = retrieval_by_question(config, run_id, variant_id)
     missing = [
         item.question_id for item in items if item.question_id not in by_question
     ]
@@ -81,14 +92,14 @@ def _answer_one(
     price: ModelPrice,
     run_id: str,
 ) -> GenerationResult:
-    chunk_ids = _chunk_ids(row, item.question_id)
+    chunk_ids = chunk_ids_from_retrieval(row, item.question_id)
     chunks = read_chunks_by_ids(config.paths.results_db, chunk_ids)
     system = config.generation.system_prompt.format(
         refusal_answer=config.testset.refusal_answer
     )
     prompt = config.generation.user_prompt.format(
         question=item.question,
-        context=_context(chunks, config.generation.context_block),
+        context=render_context(chunks, config.generation.context_block),
     )
     completion = complete_text(
         model=config.llm.generator.model,
@@ -115,7 +126,8 @@ def _answer_one(
     )
 
 
-def _chunk_ids(row: dict[str, object], question_id: str) -> list[str]:
+def chunk_ids_from_retrieval(row: dict[str, object], question_id: str) -> list[str]:
+    """Return retrieved chunk ids in rank order."""
     raw_ids = row["retrieved_chunk_ids"]
     if not isinstance(raw_ids, str):
         message = f"retrieved_chunk_ids for {question_id} is not text"
@@ -131,7 +143,8 @@ def _chunk_ids(row: dict[str, object], question_id: str) -> list[str]:
     return chunk_ids
 
 
-def _context(chunks: list[Chunk], template: str) -> str:
+def render_context(chunks: list[Chunk], template: str) -> str:
+    """Render numbered context blocks in the given order."""
     blocks = [
         template.format(index=index, doc=chunk.doc, text=chunk.text)
         for index, chunk in enumerate(chunks, start=1)
@@ -167,11 +180,12 @@ def _require_price(pricing: dict[str, ModelPrice], model: str) -> ModelPrice:
         raise ValueError(f"no pricing for model {model}") from exc
 
 
-def _retrieval_by_question(
+def retrieval_by_question(
     config: ExperimentConfig,
     run_id: str,
     variant_id: str,
 ) -> dict[str, dict[str, object]]:
+    """Load stored retrieval rows for one variant, keyed by question id."""
     rows = [
         row
         for row in read_retrieval_results(config.paths.results_db, run_id)

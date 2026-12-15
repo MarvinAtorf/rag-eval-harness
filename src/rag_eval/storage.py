@@ -18,6 +18,7 @@ from rag_eval.metrics import RetrievalResult
 
 if TYPE_CHECKING:
     from rag_eval.generation import GenerationResult
+    from rag_eval.judge import JudgeResult
 
 _CREATE_CHUNKS = """
 CREATE TABLE IF NOT EXISTS chunks (
@@ -81,9 +82,34 @@ CREATE TABLE IF NOT EXISTS generation_results (
     billed_usd REAL NOT NULL,
     latency_ms REAL NOT NULL,
     cached INTEGER NOT NULL,
+    faithfulness REAL,
+    answer_relevance REAL,
+    context_recall REAL,
+    answer_correctness REAL,
+    judge_reasoning TEXT,
+    judge_tokens_in INTEGER,
+    judge_tokens_out INTEGER,
+    judge_cost_usd REAL,
+    judge_billed_usd REAL,
+    judge_latency_ms REAL,
+    judge_cached INTEGER,
     PRIMARY KEY (run_id, variant_id, question_id)
 )
 """
+
+_JUDGE_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("faithfulness", "REAL"),
+    ("answer_relevance", "REAL"),
+    ("context_recall", "REAL"),
+    ("answer_correctness", "REAL"),
+    ("judge_reasoning", "TEXT"),
+    ("judge_tokens_in", "INTEGER"),
+    ("judge_tokens_out", "INTEGER"),
+    ("judge_cost_usd", "REAL"),
+    ("judge_billed_usd", "REAL"),
+    ("judge_latency_ms", "REAL"),
+    ("judge_cached", "INTEGER"),
+)
 
 
 def write_chunks(db_path: Path, index_id: str, chunks: list[Chunk]) -> None:
@@ -215,7 +241,10 @@ def write_retrieval_results(
 
 
 def write_generation_results(db_path: Path, results: list[GenerationResult]) -> None:
-    """Insert or replace one generation row per question."""
+    """Insert or replace one generation row per question.
+
+    Replacing a row clears judge columns. Judge scores are written separately.
+    """
     rows = [
         (
             result.run_id,
@@ -245,6 +274,56 @@ def write_generation_results(db_path: Path, results: list[GenerationResult]) -> 
         )
 
 
+def write_judge_results(db_path: Path, results: list[JudgeResult]) -> None:
+    """Store judge scores on generation rows that already exist."""
+    with _connect(db_path) as connection:
+        for result in results:
+            key = (result.run_id, result.variant_id, result.question_id)
+            found = connection.execute(
+                """
+                SELECT 1 FROM generation_results
+                WHERE run_id = ? AND variant_id = ? AND question_id = ?
+                """,
+                key,
+            ).fetchone()
+            if found is None:
+                message = (
+                    f"no generation row for {result.question_id} in run {result.run_id}"
+                )
+                raise ValueError(message)
+            connection.execute(
+                """
+                UPDATE generation_results SET
+                    faithfulness = ?,
+                    answer_relevance = ?,
+                    context_recall = ?,
+                    answer_correctness = ?,
+                    judge_reasoning = ?,
+                    judge_tokens_in = ?,
+                    judge_tokens_out = ?,
+                    judge_cost_usd = ?,
+                    judge_billed_usd = ?,
+                    judge_latency_ms = ?,
+                    judge_cached = ?
+                WHERE run_id = ? AND variant_id = ? AND question_id = ?
+                """,
+                (
+                    result.faithfulness,
+                    result.answer_relevance,
+                    result.context_recall,
+                    result.answer_correctness,
+                    result.judge_reasoning,
+                    result.judge_tokens_in,
+                    result.judge_tokens_out,
+                    result.judge_cost_usd,
+                    result.judge_billed_usd,
+                    result.judge_latency_ms,
+                    int(result.judge_cached),
+                    *key,
+                ),
+            )
+
+
 def read_generation_results(
     db_path: Path,
     run_id: str,
@@ -259,10 +338,14 @@ def read_generation_results(
         connection.row_factory = sqlite3.Row
         if not _table_exists(connection, "generation_results"):
             return []
+        _ensure_judge_columns(connection)
         cursor = connection.execute(
             """
             SELECT run_id, variant_id, question_id, answer, refused,
-                   tokens_in, tokens_out, cost_usd, billed_usd, latency_ms, cached
+                   tokens_in, tokens_out, cost_usd, billed_usd, latency_ms, cached,
+                   faithfulness, answer_relevance, context_recall, answer_correctness,
+                   judge_reasoning, judge_tokens_in, judge_tokens_out, judge_cost_usd,
+                   judge_billed_usd, judge_latency_ms, judge_cached
             FROM generation_results
             WHERE run_id = ? AND variant_id = ?
             ORDER BY question_id
@@ -282,6 +365,19 @@ def read_generation_results(
                 billed_usd=row["billed_usd"],
                 latency_ms=row["latency_ms"],
                 cached=bool(row["cached"]),
+                faithfulness=row["faithfulness"],
+                answer_relevance=row["answer_relevance"],
+                context_recall=row["context_recall"],
+                answer_correctness=row["answer_correctness"],
+                judge_reasoning=row["judge_reasoning"],
+                judge_tokens_in=row["judge_tokens_in"],
+                judge_tokens_out=row["judge_tokens_out"],
+                judge_cost_usd=row["judge_cost_usd"],
+                judge_billed_usd=row["judge_billed_usd"],
+                judge_latency_ms=row["judge_latency_ms"],
+                judge_cached=(
+                    None if row["judge_cached"] is None else bool(row["judge_cached"])
+                ),
             )
             for row in cursor
         ]
@@ -372,10 +468,26 @@ def _connect(db_path: Path) -> Iterator[sqlite3.Connection]:
         connection.execute(_CREATE_VARIANTS)
         connection.execute(_CREATE_RETRIEVAL)
         connection.execute(_CREATE_GENERATION)
+        _ensure_judge_columns(connection)
         yield connection
         connection.commit()
     finally:
         connection.close()
+
+
+def _ensure_judge_columns(connection: sqlite3.Connection) -> None:
+    """Add judge columns to a generation table created before M5."""
+    if not _table_exists(connection, "generation_results"):
+        connection.execute(_CREATE_GENERATION)
+        return
+    present = {
+        row[1] for row in connection.execute("PRAGMA table_info(generation_results)")
+    }
+    for name, column_type in _JUDGE_COLUMNS:
+        if name not in present:
+            connection.execute(
+                f"ALTER TABLE generation_results ADD COLUMN {name} {column_type}"
+            )
 
 
 def _table_exists(connection: sqlite3.Connection, name: str) -> bool:
