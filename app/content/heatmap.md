@@ -1,0 +1,1 @@
+Jede Zelle ist eine Kombination aus Chunking und Embedding beim gewählten Top-k. Retrieval-Metriken färben das ganze Grid. Judge-Metriken färben nur die Shortlist; leere Zellen wurden nicht beurteilt.

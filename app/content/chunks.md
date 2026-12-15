@@ -1,0 +1,1 @@
+Der Text wird aus den Chunks des Referenz-Chunkings zusammengesetzt. Das ist die Strategie, deren Spans das Dokument bei Offset 0 lückenlos und ohne Überlappung abdecken. Die anderen Spalten legen ihre eigenen Grenzen auf denselben Text. Eine Schraffur bedeutet, dass zwei Chunks dieselbe Stelle überdecken.

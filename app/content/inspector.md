@@ -1,0 +1,1 @@
+Die Kreuztabelle zählt je beurteilter Variante, ob das Retrieval getroffen hat und ob das Modell geantwortet oder abgelehnt hat. Unanswerable-Fragen haben keinen Hit und fehlen dort. Ein grüner Chunk deckt einen Evidence-Span mindestens zur Schwelle aus der Konfiguration ab. Die Judge-Begründung steht unter der Antwort.

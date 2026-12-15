@@ -6,8 +6,14 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from rag_eval.config import ChunkingSpec, ExperimentConfig, load_config
+from rag_eval.config import (
+    ChunkingSpec,
+    ExperimentConfig,
+    load_config,
+    retrieval_config_hash,
+)
 from rag_eval.config import TestsetSettings as SamplingSettings
+from rag_eval.judge import judge_config_hash
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -92,6 +98,30 @@ def test_start_grid_has_54_variants_and_one_baseline() -> None:
     assert config.runner.max_retries == 5
     assert config.runner.retry_base_seconds == 1
     assert config.runner.extra_variants == ["fixed_512__e5-small__k5__off"]
+    assert config.dashboard.bootstrap_resamples == 1000
+    assert config.dashboard.bootstrap_seed == 42
+    assert config.dashboard.ci_level == 0.95
+    assert config.dashboard.reference_chunking == "fixed_512"
+
+
+def test_dashboard_settings_do_not_change_stored_hashes() -> None:
+    path = ROOT / "configs" / "experiment.yaml"
+    config = load_config(path)
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw["dashboard"]["bootstrap_seed"] = config.dashboard.bootstrap_seed + 1
+    raw["dashboard"]["reference_chunking"] = "recursive_800"
+    other = ExperimentConfig.model_validate(raw)
+    assert retrieval_config_hash(config) == retrieval_config_hash(other)
+    assert judge_config_hash(config) == judge_config_hash(other)
+
+
+def test_reference_chunking_must_belong_to_the_grid() -> None:
+    raw = yaml.safe_load(
+        (ROOT / "configs" / "experiment.yaml").read_text(encoding="utf-8")
+    )
+    raw["dashboard"]["reference_chunking"] = "missing"
+    with pytest.raises(ValidationError, match="reference_chunking"):
+        ExperimentConfig.model_validate(raw)
 
 
 def test_extra_variant_must_belong_to_the_grid() -> None:

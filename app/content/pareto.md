@@ -1,0 +1,1 @@
+Die x-Achse ist entweder die End-to-End-Latenz aus Retrieval, Rerank und Generierung oder die Produktionskosten pro Frage, also nur die Generierung. Die Judge-Kosten sind Bewertungskosten und liegen nicht auf dieser Achse. Ein Punkt liegt auf der Front, wenn kein anderer zugleich besser in der Qualität und günstiger auf der x-Achse ist.

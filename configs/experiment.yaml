@@ -74,6 +74,12 @@ runner:
   extra_variants:
     - fixed_512__e5-small__k5__off
 
+dashboard:
+  bootstrap_resamples: 1000
+  bootstrap_seed: 42
+  ci_level: 0.95
+  reference_chunking: fixed_512
+
 llm:
   generator:
     provider: anthropic
