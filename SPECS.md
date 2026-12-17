@@ -96,6 +96,7 @@ rag-eval-harness/
 │       ├── 4_Strategie_Vergleich.py
 │       ├── 5_Chunk_Viewer.py
 │       └── 6_Retrieval_Inspector.py
+├── demo/results.db              # committed snapshot for the dashboard
 ├── results/                     # results.db (gitignored)
 ├── tests/
 ├── .pre-commit-config.yaml
