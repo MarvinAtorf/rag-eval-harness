@@ -101,6 +101,14 @@ CREATE TABLE IF NOT EXISTS generation_results (
 )
 """
 
+DEMO_TABLES: tuple[str, ...] = (
+    "runs",
+    "retrieval_results",
+    "generation_results",
+    "chunks",
+)
+_RUN_SCOPED_DEMO_TABLES = frozenset({"runs", "retrieval_results", "generation_results"})
+
 _JUDGE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("faithfulness", "REAL"),
     ("answer_relevance", "REAL"),
@@ -448,6 +456,52 @@ def latest_run_id(db_path: Path) -> str:
     return latest_run(db_path).run_id
 
 
+def export_demo_database(source: Path, destination: Path) -> int:
+    """Copy the latest run into a database the dashboard can open.
+
+    Keeps the tables the app reads: runs, retrieval results, generation
+    results, and chunks. Run-scoped tables keep the latest run. Every chunk
+    is copied, because the chunk viewer is not scoped to a run. Returns the
+    vacuumed file size in bytes.
+    """
+    if destination.resolve() == source.resolve():
+        raise ValueError("demo database must differ from the results database")
+    run_id = latest_run_id(source)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    _remove_sqlite_files(destination)
+    connection = sqlite3.connect(destination)
+    connection.isolation_level = None
+    try:
+        connection.execute("ATTACH DATABASE ? AS src", (str(source),))
+        for table in DEMO_TABLES:
+            _require_identifier(table)
+            row = connection.execute(
+                """
+                SELECT sql FROM src.sqlite_master
+                WHERE type = 'table' AND name = ?
+                """,
+                (table,),
+            ).fetchone()
+            if row is None or row[0] is None:
+                raise ValueError(f"missing table {table} in {source}")
+            connection.execute(row[0])
+            if table in _RUN_SCOPED_DEMO_TABLES:
+                connection.execute(
+                    f"INSERT INTO {table} SELECT * FROM src.{table} WHERE run_id = ?",
+                    (run_id,),
+                )
+            else:
+                connection.execute(f"INSERT INTO {table} SELECT * FROM src.{table}")
+        connection.execute("DETACH DATABASE src")
+        connection.execute("VACUUM")
+    except Exception:
+        connection.close()
+        _remove_sqlite_files(destination)
+        raise
+    connection.close()
+    return destination.stat().st_size
+
+
 def latest_run(db_path: Path) -> StoredRun:
     """Return the run with the newest timestamp."""
     if not db_path.exists():
@@ -630,6 +684,18 @@ def current_git_commit() -> str:
         ).strip()
     except (subprocess.CalledProcessError, FileNotFoundError):
         return "unknown"
+
+
+def _require_identifier(name: str) -> None:
+    if not name.isidentifier():
+        raise ValueError(f"unsafe sql identifier {name}")
+
+
+def _remove_sqlite_files(path: Path) -> None:
+    for suffix in ("", "-wal", "-shm"):
+        candidate = Path(f"{path}{suffix}")
+        if candidate.is_file():
+            candidate.unlink()
 
 
 def _mean(row: tuple[object, ...] | None) -> float | None:

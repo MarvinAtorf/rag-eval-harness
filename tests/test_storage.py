@@ -4,11 +4,16 @@ import json
 import sqlite3
 from pathlib import Path
 
+import pytest
+
+from rag_eval import dashboard
 from rag_eval.chunking import Chunk
 from rag_eval.config import Variant
 from rag_eval.generation import GenerationResult
 from rag_eval.metrics import RetrievalResult
 from rag_eval.storage import (
+    DEMO_TABLES,
+    export_demo_database,
     latest_run_id,
     read_chunks,
     read_chunks_by_ids,
@@ -179,3 +184,104 @@ def test_read_chunks_by_ids_keeps_requested_order(tmp_path: Path) -> None:
     write_chunks(db_path, "fixed_512", [first, second])
     loaded = read_chunks_by_ids(db_path, [second.chunk_id, first.chunk_id])
     assert [chunk.chunk_id for chunk in loaded] == [second.chunk_id, first.chunk_id]
+
+
+def test_export_demo_keeps_the_latest_run_and_dashboard_tables(tmp_path: Path) -> None:
+    source = tmp_path / "results.db"
+    older = start_run(source, "older", "retrieval")
+    newer = start_run(source, "newer", "retrieval")
+    write_variants(
+        source,
+        [
+            Variant(
+                variant_id="fixed_512__minilm__k5__off",
+                chunking="fixed_512",
+                embedding="minilm",
+                top_k=5,
+                reranker=False,
+                is_baseline=True,
+            )
+        ],
+    )
+    write_chunks(
+        source,
+        "fixed_512",
+        [
+            _chunk_for("kept.pdf", "alpha"),
+            _chunk_for("also.pdf", "beta"),
+        ],
+    )
+    write_retrieval_results(source, older, [_retrieval("q-old")])
+    write_retrieval_results(source, newer, [_retrieval("q-new")])
+    write_generation_results(
+        source,
+        [_answer(older, "q-old"), _answer(newer, "q-new")],
+    )
+    destination = tmp_path / "demo" / "results.db"
+    size = export_demo_database(source, destination)
+
+    assert size == destination.stat().st_size
+    assert size > 0
+    with sqlite3.connect(destination) as connection:
+        names = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT name FROM sqlite_master
+                WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+                """
+            )
+        }
+    assert names == set(DEMO_TABLES)
+    assert [run.run_id for run in dashboard.read_runs(destination)] == [newer]
+    assert len(dashboard.read_retrieval(destination, newer)) == 1
+    assert dashboard.read_retrieval(destination, older) == []
+    assert len(dashboard.read_generation(destination, newer)) == 1
+    assert dashboard.read_generation(destination, older) == []
+    docs = {chunk.doc for chunk in dashboard.read_chunks(destination)}
+    assert docs == {"kept.pdf", "also.pdf"}
+    with pytest.raises(ValueError, match="differ"):
+        export_demo_database(source, source)
+
+
+def _chunk_for(doc: str, text: str) -> Chunk:
+    return Chunk(
+        index_id="fixed_512",
+        chunk_id=f"fixed_512:{doc}:0:{len(text)}",
+        doc=doc,
+        start_char=0,
+        end_char=len(text),
+        text=text,
+    )
+
+
+def _retrieval(question_id: str) -> RetrievalResult:
+    return RetrievalResult(
+        variant_id="fixed_512__minilm__k5__off",
+        question_id=question_id,
+        retrieved_chunk_ids=["c"],
+        scores=[0.5],
+        hit=True,
+        rank_of_hit=1,
+        evidence_recall=1.0,
+        latency_ms=1.0,
+        retrieval_latency_ms=1.0,
+        rerank_latency_ms=0.0,
+        context_chars=4,
+    )
+
+
+def _answer(run_id: str, question_id: str) -> GenerationResult:
+    return GenerationResult(
+        run_id=run_id,
+        variant_id="fixed_512__minilm__k5__off",
+        question_id=question_id,
+        answer="yes",
+        refused=False,
+        tokens_in=1,
+        tokens_out=1,
+        cost_usd=0.01,
+        billed_usd=0.01,
+        latency_ms=1.0,
+        cached=False,
+    )

@@ -27,4 +27,3 @@ def test_select_database_uses_demo_when_results_are_missing(tmp_path: Path) -> N
 def test_select_database_reports_results_when_both_are_missing(tmp_path: Path) -> None:
     results = tmp_path / "results.db"
     assert select_database(results, tmp_path / "demo.db") == results
-    assert select_database(results, None) == results

@@ -19,7 +19,7 @@ from rag_eval.ingest import load_documents
 from rag_eval.judge import JudgeResult, ScoreSpread, judge_answers, judge_consistency
 from rag_eval.metrics import VariantSummary, order_within_k, overall_order
 from rag_eval.runner import RunAborted, execute_run, run_retrieval
-from rag_eval.storage import latest_run_id, write_chunks
+from rag_eval.storage import export_demo_database, latest_run_id, write_chunks
 from rag_eval.testset import (
     DraftQuestion,
     Passage,
@@ -252,6 +252,26 @@ def run(
     except ValueError as exc:
         typer.echo(str(exc))
         raise typer.Exit(code=1) from exc
+
+
+@app.command("export-demo")
+def export_demo(
+    config: Path = typer.Option(Path("configs/experiment.yaml"), "--config"),
+) -> None:
+    """Copy the latest run into the demo database the dashboard ships."""
+    experiment = load_config(config)
+    try:
+        size = export_demo_database(
+            experiment.paths.results_db,
+            experiment.paths.demo_db,
+        )
+    except ValueError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1) from exc
+    mebibytes = size / 1_048_576
+    console.print(
+        f"Wrote {experiment.paths.demo_db} ({size} bytes, {mebibytes:.1f} MiB)"
+    )
 
 
 @app.command()

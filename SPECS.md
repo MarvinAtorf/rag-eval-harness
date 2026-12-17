@@ -96,7 +96,8 @@ rag-eval-harness/
 │       ├── 4_Strategie_Vergleich.py
 │       ├── 5_Chunk_Viewer.py
 │       └── 6_Retrieval_Inspector.py
-├── results/                     # results.db (gitignored), demo.db (committed)
+├── demo/results.db              # committed snapshot for the dashboard
+├── results/                     # results.db (gitignored)
 ├── tests/
 ├── .pre-commit-config.yaml
 ├── pyproject.toml
@@ -246,11 +247,11 @@ Sidebar: Run-Auswahl + Filter (Chunking, Embedding, Reranker). Daten via `@st.ca
 
 #### M8 – README & Release
 **Branch:** `docs/m8-readme`
-- [ ] Problem → Ansatz → Ergebnisse → Learnings
-- [ ] Baseline-vs-Best-Ergebnis prominent oben
+- [x] Problem → Ansatz → Ergebnisse → Learnings
+- [x] Baseline-vs-Best-Ergebnis prominent oben
 - [ ] 3–4 Screenshots / GIF
-- [ ] Limitations (synthetisches Testset, Judge-Bias)
-- [ ] Setup in ≤ 5 Befehlen
+- [x] Limitations (synthetisches Testset, Judge-Bias)
+- [x] Setup in ≤ 5 Befehlen
 - [ ] Deployment auf Streamlit Community Cloud mit Demo-DB, Link in README
 - [ ] Release-Tag `v1.0.0`
 

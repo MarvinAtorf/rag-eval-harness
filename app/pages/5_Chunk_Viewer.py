@@ -11,6 +11,10 @@ if _APP.name == "pages":
 if str(_APP) not in sys.path:
     sys.path.insert(0, str(_APP))
 
+import bootstrap  # noqa: E402
+
+bootstrap.install()
+
 import streamlit as st  # noqa: E402
 
 from html_view import render_segments  # noqa: E402

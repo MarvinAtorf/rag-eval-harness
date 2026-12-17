@@ -9,10 +9,8 @@ __pycache__/
 .env
 .cache/
 
-# Source documents and generated results.
-# results/results.db stays local. results/demo.db is the snapshot Streamlit Cloud reads.
+# Source documents and generated results
 data/raw/*
 !data/raw/.gitkeep
 results/*
 !results/.gitkeep
-!results/demo.db

@@ -308,7 +308,8 @@ class PathsConfig(BaseModel):
     raw_dir: Path
     testset: Path
     results_db: Path
-    demo_db: Path | None = None
+    demo_db: Path
+    attribution: Path
     cache_dir: Path
     chroma_dir: Path
 
